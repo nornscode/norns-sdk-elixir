@@ -65,7 +65,7 @@ defmodule NornsSdk.IntegrationTest do
           }
         }
 
-        Req.post!("#{@norns_url}/api/v1/agents",
+        Req.post!("#{@norns_url}/api/v2/subagents",
           json: body,
           headers: [{"authorization", "Bearer #{@norns_api_key}"}]
         )

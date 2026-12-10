@@ -10,7 +10,7 @@ defmodule NornsSdk.ModelsTest do
           "id" => 42,
           "status" => "completed",
           "output" => "done",
-          "agent_id" => 7,
+          "subagent_id" => 7,
           "conversation_id" => 3,
           "trigger_type" => "message",
           "inserted_at" => "2026-01-01T00:00:00Z"
@@ -21,7 +21,7 @@ defmodule NornsSdk.ModelsTest do
     end
 
     test "defaults trigger_type and tolerates missing optionals" do
-      run = RunResponse.from_map(%{"id" => 1, "status" => "running", "agent_id" => 2})
+      run = RunResponse.from_map(%{"id" => 1, "status" => "running", "subagent_id" => 2})
       assert run.trigger_type == "message"
       assert run.output == nil
       assert run.conversation_id == nil
@@ -34,7 +34,7 @@ defmodule NornsSdk.ModelsTest do
         RunResponse.from_map(%{
           "id" => 7,
           "status" => "waiting",
-          "agent_id" => 2,
+          "subagent_id" => 2,
           "waiting_for" => %{
             "question" => "Book the 7pm show?",
             "tool_call_id" => "call_ask",
@@ -69,7 +69,7 @@ defmodule NornsSdk.ModelsTest do
 
   describe "ConversationResponse.from_map/1" do
     test "parses a conversation with count defaults" do
-      convo = ConversationResponse.from_map(%{"id" => 9, "agent_id" => 5, "key" => "slack:U1"})
+      convo = ConversationResponse.from_map(%{"id" => 9, "subagent_id" => 5, "key" => "slack:U1"})
       assert convo.key == "slack:U1"
       assert convo.message_count == 0
       assert convo.token_estimate == 0

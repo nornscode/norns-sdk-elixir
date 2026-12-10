@@ -32,14 +32,14 @@ defmodule NornsSdk.Client do
   # --- Agents ---
 
   def list_agents(%__MODULE__{} = client) do
-    case get(client, "/api/v1/agents") do
+    case get(client, "/api/v2/subagents") do
       {:ok, %{"data" => agents}} -> {:ok, Enum.map(agents, &AgentResponse.from_map/1)}
       error -> error
     end
   end
 
   def get_agent(%__MODULE__{} = client, id) when is_integer(id) do
-    case get(client, "/api/v1/agents/#{id}") do
+    case get(client, "/api/v2/subagents/#{id}") do
       {:ok, %{"data" => agent}} -> {:ok, AgentResponse.from_map(agent)}
       error -> error
     end
@@ -59,14 +59,14 @@ defmodule NornsSdk.Client do
   end
 
   def create_agent(%__MODULE__{} = client, %NornsSdk.Agent{} = agent) do
-    case post(client, "/api/v1/agents", agent_body(agent)) do
+    case post(client, "/api/v2/subagents", agent_body(agent)) do
       {:ok, %{"data" => a}} -> {:ok, AgentResponse.from_map(a)}
       error -> error
     end
   end
 
   def update_agent(%__MODULE__{} = client, id, %NornsSdk.Agent{} = agent) when is_integer(id) do
-    case put(client, "/api/v1/agents/#{id}", agent_body(agent)) do
+    case put(client, "/api/v2/subagents/#{id}", agent_body(agent)) do
       {:ok, %{"data" => a}} -> {:ok, AgentResponse.from_map(a)}
       error -> error
     end
@@ -87,7 +87,7 @@ defmodule NornsSdk.Client do
   def send_message(%__MODULE__{} = client, agent, content, opts \\ []) do
     with {:ok, agent_id} <- resolve_agent_id(client, agent),
          {:ok, %{"run_id" => run_id} = resp} <-
-           post(client, "/api/v1/agents/#{agent_id}/messages", message_body(content, opts)) do
+           post(client, "/api/v2/subagents/#{agent_id}/messages", message_body(content, opts)) do
       if Keyword.get(opts, :wait, false) do
         await_result(client, run_id, opts)
       else
@@ -141,7 +141,7 @@ defmodule NornsSdk.Client do
   """
   @spec reply(t(), integer(), String.t()) :: :ok | {:error, term()}
   def reply(%__MODULE__{} = client, run_id, answer) when is_binary(answer) do
-    case post(client, "/api/v1/runs/#{run_id}/reply", %{"answer" => answer}) do
+    case post(client, "/api/v2/runs/#{run_id}/reply", %{"answer" => answer}) do
       {:ok, _} -> :ok
       error -> error
     end
@@ -155,14 +155,14 @@ defmodule NornsSdk.Client do
   # --- Runs ---
 
   def get_run(%__MODULE__{} = client, run_id) do
-    case get(client, "/api/v1/runs/#{run_id}") do
+    case get(client, "/api/v2/runs/#{run_id}") do
       {:ok, %{"data" => run}} -> {:ok, RunResponse.from_map(run)}
       error -> error
     end
   end
 
   def get_events(%__MODULE__{} = client, run_id) do
-    case get(client, "/api/v1/runs/#{run_id}/events") do
+    case get(client, "/api/v2/runs/#{run_id}/events") do
       {:ok, %{"data" => events}} -> {:ok, Enum.map(events, &EventResponse.from_map/1)}
       error -> error
     end
@@ -172,7 +172,7 @@ defmodule NornsSdk.Client do
 
   def list_conversations(%__MODULE__{} = client, agent) do
     with {:ok, agent_id} <- resolve_agent_id(client, agent) do
-      case get(client, "/api/v1/agents/#{agent_id}/conversations") do
+      case get(client, "/api/v2/subagents/#{agent_id}/conversations") do
         {:ok, %{"data" => convos}} -> {:ok, Enum.map(convos, &ConversationResponse.from_map/1)}
         error -> error
       end
@@ -181,7 +181,7 @@ defmodule NornsSdk.Client do
 
   def get_conversation(%__MODULE__{} = client, agent, key) do
     with {:ok, agent_id} <- resolve_agent_id(client, agent) do
-      case get(client, "/api/v1/agents/#{agent_id}/conversations/#{key}") do
+      case get(client, "/api/v2/subagents/#{agent_id}/conversations/#{key}") do
         {:ok, %{"data" => convo}} -> {:ok, ConversationResponse.from_map(convo)}
         error -> error
       end
@@ -190,7 +190,7 @@ defmodule NornsSdk.Client do
 
   def delete_conversation(%__MODULE__{} = client, agent, key) do
     with {:ok, agent_id} <- resolve_agent_id(client, agent) do
-      delete(client, "/api/v1/agents/#{agent_id}/conversations/#{key}")
+      delete(client, "/api/v2/subagents/#{agent_id}/conversations/#{key}")
     end
   end
 
@@ -230,7 +230,7 @@ defmodule NornsSdk.Client do
 
     with {:ok, agent_id} <- resolve_agent_id(client, agent),
          {:ok, %{"run_id" => run_id}} <-
-           post(client, "/api/v1/agents/#{agent_id}/messages", message_body(content, opts)) do
+           post(client, "/api/v2/subagents/#{agent_id}/messages", message_body(content, opts)) do
       NornsSdk.StreamClient.start_link(
         base_url: client.base_url,
         api_key: client.api_key,
@@ -319,7 +319,6 @@ defmodule NornsSdk.Client do
     %{
       "name" => agent.name,
       "system_prompt" => agent.system_prompt,
-      "status" => "idle",
       "model" => agent.model,
       "max_steps" => agent.max_steps,
       "model_config" => %{
