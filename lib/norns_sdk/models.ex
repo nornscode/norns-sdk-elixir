@@ -1,6 +1,6 @@
 defmodule NornsSdk.RunResponse do
   @moduledoc """
-  A run's details, as returned by `GET /api/v1/runs/:id`.
+  A run's details, as returned by `GET /api/v2/runs/:id`.
   """
 
   defstruct [
@@ -32,7 +32,7 @@ defmodule NornsSdk.RunResponse do
       run_id: data["id"],
       status: data["status"],
       output: data["output"],
-      agent_id: data["agent_id"],
+      agent_id: data["subagent_id"],
       conversation_id: data["conversation_id"],
       trigger_type: Map.get(data, "trigger_type", "message"),
       waiting_for: NornsSdk.WaitingFor.from_map(data["waiting_for"]),
@@ -78,7 +78,7 @@ end
 defmodule NornsSdk.EventResponse do
   @moduledoc """
   A single event from a run's event log, as returned by
-  `GET /api/v1/runs/:id/events`.
+  `GET /api/v2/runs/:id/events`.
   """
 
   defstruct [:id, :sequence, :event_type, :payload, :source, :inserted_at]
@@ -161,7 +161,7 @@ defmodule NornsSdk.ConversationResponse do
   def from_map(data) when is_map(data) do
     %__MODULE__{
       id: data["id"],
-      agent_id: data["agent_id"],
+      agent_id: data["subagent_id"],
       key: data["key"],
       message_count: Map.get(data, "message_count", 0),
       token_estimate: Map.get(data, "token_estimate", 0)
