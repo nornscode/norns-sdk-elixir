@@ -27,6 +27,13 @@ defmodule NornsSdk.Tool do
           {:ok, results}
         end
       end
+
+  Options: `:name`, `:description`, `:side_effect` and `:pack` (a short
+  lowercase name grouping related tools, which an agent can be offered whole
+  with `packs:`).
+
+  While `execute/1` runs, `NornsSdk.current_run_id/0`,
+  `NornsSdk.current_caller/0` and `NornsSdk.acting_for/0` describe the call.
   """
 
   @callback input_schema() :: map()
@@ -36,6 +43,14 @@ defmodule NornsSdk.Tool do
     name = Keyword.fetch!(opts, :name)
     description = Keyword.fetch!(opts, :description)
     side_effect = Keyword.get(opts, :side_effect, false)
+    # A short lowercase name grouping it with related tools ("coding"). An
+    # agent can be offered a whole pack with `packs: [...]`.
+    pack = Keyword.get(opts, :pack)
+
+    if pack != nil and not Regex.match?(~r/\A[a-z0-9][a-z0-9_.-]{0,62}\z/, pack) do
+      raise ArgumentError,
+            "Tool '#{name}': pack must be lowercase letters, digits, '_', '.' or '-', got #{inspect(pack)}"
+    end
 
     quote do
       @behaviour NornsSdk.Tool
@@ -43,14 +58,18 @@ defmodule NornsSdk.Tool do
       def __tool_name__, do: unquote(name)
       def __tool_description__, do: unquote(description)
       def __tool_side_effect__, do: unquote(side_effect)
+      def __tool_pack__, do: unquote(pack)
 
       def to_registration do
-        %{
-          "name" => __tool_name__(),
-          "description" => __tool_description__(),
-          "input_schema" => input_schema(),
-          "side_effect" => __tool_side_effect__()
-        }
+        Map.merge(
+          %{
+            "name" => __tool_name__(),
+            "description" => __tool_description__(),
+            "input_schema" => input_schema(),
+            "side_effect" => __tool_side_effect__()
+          },
+          unquote(if pack, do: Macro.escape(%{"pack" => pack}), else: Macro.escape(%{}))
+        )
       end
     end
   end

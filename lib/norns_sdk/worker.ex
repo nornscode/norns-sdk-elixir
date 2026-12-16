@@ -16,6 +16,10 @@ defmodule NornsSdk.Worker do
          agent: my_agent}
       ]
 
+  With `definition: [agent: "pls", channels: %{"web" => ["support-bot"]}]`,
+  the agent is pushed as that Agent's whole definition on start
+  (`NornsSdk.Client.define/4`) instead of on its own.
+
   The `llm_api_key` option is passed per-request to ReqLLM. You can also configure
   API keys via environment variables (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, etc.)
   or application config — see ReqLLM docs.
@@ -38,11 +42,31 @@ defmodule NornsSdk.Worker do
     api_key = Keyword.get(opts, :api_key, System.get_env("NORNS_API_KEY") || "")
     llm_api_key = Keyword.get(opts, :llm_api_key, System.get_env("ANTHROPIC_API_KEY") || "")
     agent = Keyword.fetch!(opts, :agent)
-    worker_id = Keyword.get(opts, :worker_id, "elixir-#{:crypto.strong_rand_bytes(4) |> Base.encode16(case: :lower)}")
 
-    # Create or update the agent on the server so code changes are always picked up
+    worker_id =
+      Keyword.get(
+        opts,
+        :worker_id,
+        "elixir-#{:crypto.strong_rand_bytes(4) |> Base.encode16(case: :lower)}"
+      )
+
+    # Create or update the agent on the server so code changes are always
+    # picked up: as one Agent's whole definition with `definition:`, else on
+    # its own.
     client = NornsSdk.Client.new(url, api_key: api_key)
-    NornsSdk.Client.ensure_agent(client, agent)
+
+    case Keyword.get(opts, :definition) do
+      nil ->
+        NornsSdk.Client.ensure_agent(client, agent)
+
+      definition ->
+        {agent_slug, define_opts} = Keyword.pop!(definition, :agent)
+
+        log_definition(
+          agent_slug,
+          NornsSdk.Client.define(client, agent_slug, [agent], define_opts)
+        )
+    end
 
     tools_by_name = Map.new(agent.tools, fn mod -> {mod.__tool_name__(), mod} end)
 
@@ -65,6 +89,18 @@ defmodule NornsSdk.Worker do
 
     {:ok, state, {:connect, ws_url}}
   end
+
+  defp log_definition(slug, {:ok, %{"changed" => true} = data}),
+    do:
+      Logger.info(
+        "Agent '#{slug}' is now v#{data["version"]}: #{data["summary"] || "first version"}"
+      )
+
+  defp log_definition(slug, {:ok, data}),
+    do: Logger.info("Agent '#{slug}' unchanged (v#{data["version"]})")
+
+  defp log_definition(slug, {:error, reason}),
+    do: Logger.error("Pushing Agent '#{slug}' failed: #{inspect(reason)}")
 
   @impl true
   def handle_connect(socket) do
@@ -100,7 +136,13 @@ defmodule NornsSdk.Worker do
       {:ok, task, history} ->
         Task.start(fn ->
           result = execute_llm(task, state.llm_api_key)
-          push(socket, "worker:lobby", "tool_result", Map.put(result, "task_id", payload["task_id"]))
+
+          push(
+            socket,
+            "worker:lobby",
+            "tool_result",
+            Map.put(result, "task_id", payload["task_id"])
+          )
         end)
 
         {:ok, assign(socket, :history, history)}
@@ -154,7 +196,12 @@ defmodule NornsSdk.Worker do
 
     case call_model(task, Format.compose_compaction_prompt(task), messages, [], api_key) do
       {:ok, result} ->
-        %{"status" => "ok", "content" => result["content"] || "", "finish_reason" => "stop", "usage" => result["usage"]}
+        %{
+          "status" => "ok",
+          "content" => result["content"] || "",
+          "finish_reason" => "stop",
+          "usage" => result["usage"]
+        }
         |> Map.merge(Map.take(result, ["model"]))
 
       error ->
@@ -165,9 +212,18 @@ defmodule NornsSdk.Worker do
   defp execute_llm(task, api_key) do
     messages = Format.messages_for_task(task)
 
-    case call_model(task, Format.compose_system_prompt(task), messages, task["tools"] || [], api_key) do
-      {:ok, result} -> Map.put(result, "final_output", Format.final_output(messages, result["content"]))
-      error -> error
+    case call_model(
+           task,
+           Format.compose_system_prompt(task),
+           messages,
+           task["tools"] || [],
+           api_key
+         ) do
+      {:ok, result} ->
+        Map.put(result, "final_output", Format.final_output(messages, result["content"]))
+
+      error ->
+        error
     end
   end
 
@@ -201,6 +257,11 @@ defmodule NornsSdk.Worker do
         %{"status" => "error", "error" => "Unknown tool: #{tool_name}"}
 
       mod ->
+        # Read by NornsSdk.current_run_id/0, current_caller/0 and acting_for/0.
+        # Each tool task runs in its own process, so nothing leaks between calls.
+        Process.put(:norns_run_id, task["run_id"])
+        Process.put(:norns_caller, task["caller"] || %{})
+
         try do
           case mod.execute(input) do
             {:ok, result} -> %{"status" => "ok", "result" => to_string(result)}

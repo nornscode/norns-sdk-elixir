@@ -2,6 +2,33 @@
 
 All notable changes to `norns_sdk` are documented in this file.
 
+## [0.6.0] - unreleased
+
+Needs a Norns with these features (norns PRs 118-127).
+
+### Added
+- `NornsSdk.Agent`: `purpose`, `role`, `family`, `allowed_tools`,
+  `builtins`, `packs`, `owners`, `caller_rules`, `input_policy` and
+  `debounce_ms`; `Agent.to_body/1` and `Agent.builtins/0`.
+- `use NornsSdk.Tool, pack: "..."`: tool packs.
+- `NornsSdk.current_run_id/0`, `current_caller/0` and `acting_for/0` inside a
+  tool.
+- `Client.define/4` pushes an Agent's whole definition, channels (and
+  connection bindings) included; the worker's `definition:` option does it
+  on start.
+- `Client.pause/2`, `resume/2`, `spend/2` and `set_spend_caps/3`.
+- `Client.list_runs/2` (with `outcome:`), `record_outcome/4`,
+  `list_outcomes/2` and `cancel_run/2`.
+- `send_message/4`: `source:`, `origin_run_id:` (defaults to the serving
+  run) and `input_policy:`.
+- `RunResponse`: `superseded_by_run_id`, `origin_run_id`, `origin`, `caller`
+  and `outcomes`. `Client.new/2` takes `req_options:`.
+
+### Changed
+- Runs can be `"superseded"`. `wait: true` follows a superseded run to the
+  run that answers; `MessageResult.superseded?/1` is an interrupted run
+  nothing will answer. Streams end on `"superseded"`.
+
 ## [0.4.0] - 2026-10-16
 
 ### Added

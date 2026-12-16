@@ -62,6 +62,27 @@ children = [
 
 The worker connects via WebSocket, registers the agent and tools, and handles LLM + tool tasks from the orchestrator. Reconnects automatically.
 
+While a tool runs, `NornsSdk.current_caller/0` is who the run acts for, stamped by Norns from what it verified (the API key, the channel sender, the trigger, or the parent run): `%{"kind" => "person", "id" => "slack-acme:U123", "shared" => true, ...}`. Kinds are `person`, `agent`, `trigger` and `api`; `NornsSdk.acting_for/0` follows a sub-agent's run to its parent's caller. `NornsSdk.current_run_id/0` is the serving run, and `send_message/4` records it as the new run's origin.
+
+### Agent options
+
+```elixir
+NornsSdk.Agent.new(
+  name: "pls",
+  purpose: "Personal assistant.",
+  tools: [MyTools.GmailSearch, MyTools.WebSearch],
+  allowed_tools: ["web_search"],        # offer only these tools (default: every tool)
+  packs: ["coding"],                    # and every tool in these packs (use NornsSdk.Tool, pack: "coding")
+  builtins: ["ask_human", "history_search"], # only these Norns built-ins (default: all)
+  input_policy: :steer,                 # :queue (default), :steer or :interrupt
+  role: :entry_point,                   # pin its role (default: worked out by the server)
+  owners: ["person:slack-acme:U123"],
+  caller_rules: [%{tools: ["gmail_*"], callers: ["owner", "trigger"], shared: false}]
+)
+```
+
+With `input_policy: :steer`, a message that arrives while a reply is being worked on takes over: that run is marked `"superseded"` and a new run answers everything unanswered. `send_message(..., wait: true)` follows it to the run that took over; several sends can end on the same run, so post each run's answer once, keyed by `run_id`. `owners` and `caller_rules` keep tools away from the wrong callers: above, Gmail tools are for the owner (and schedules) only, never in a shared channel. Built-ins are `NornsSdk.Agent.builtins/0`; give an agent that talks to people other than its owner only what it needs, since `inspect_run` and the history tools read every run of the Agent.
+
 ## Client
 
 ```elixir
@@ -82,7 +103,30 @@ IO.puts(result.output)
 {:ok, run} = NornsSdk.Client.get_run(client, 42)
 run.status   # "completed"
 {:ok, events} = NornsSdk.Client.get_events(client, 42)
+
+# Where it came from, and the input policy for this message only
+NornsSdk.Client.send_message(client, "support-bot", "Hi", source: "web", input_policy: :queue)
+
+# Outcomes: how a run turned out; the agent's history tools see them
+NornsSdk.Client.record_outcome(client, 42, "performed", score: 4.5, key: "post-1")
+{:ok, runs} = NornsSdk.Client.list_runs(client, outcome: "performed")
 ```
+
+## The Agent: definition, pause, spend caps
+
+On the server an app (`"pls"`) is an **Agent**, and each `NornsSdk.Agent` is one of its subagents. These calls take the Agent's slug.
+
+```elixir
+NornsSdk.Client.define(client, "pls", [manager, helper],
+  channels: [%{name: "slack", connection: "acme-slack", subagent: "manager", match: %{"dm" => true}}])
+
+NornsSdk.Client.pause(client, "pls")        # cancels runs under way, holds new messages
+NornsSdk.Client.resume(client, "pls")       # delivers what was held
+NornsSdk.Client.set_spend_caps(client, "pls", hourly_usd: 2, daily_usd: 20)  # nil removes a cap
+NornsSdk.Client.spend(client, "pls")        # this hour's and today's spend against the caps
+```
+
+`define/4` pushes the whole definition as the Agent's next version and archives subagents an earlier push declared and this one leaves out. A worker does it on start with `definition: [agent: "pls", channels: ...]`. Over a spend cap, the run fails with `budget_exceeded` and the Agent pauses until the hour or day ends. Setting caps needs a key over every Agent.
 
 ## Human-in-the-loop
 
@@ -114,7 +158,7 @@ mailbox, so it drops straight into a `GenServer` or `LiveView` `handle_info/2`.
 {:ok, _stream_pid} = NornsSdk.Client.stream(client, "support-bot", "Research quantum computing")
 
 # Events arrive as {:norns_event, stream_pid, %NornsSdk.StreamEvent{}}.
-# The terminal events are "completed" and "error".
+# The terminal events are "completed", "error" and "superseded".
 receive do
   {:norns_event, _pid, %NornsSdk.StreamEvent{type: "completed"} = ev} ->
     IO.puts(ev.data["output"])

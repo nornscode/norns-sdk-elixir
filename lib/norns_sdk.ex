@@ -13,4 +13,29 @@ defmodule NornsSdk do
   `NornsSdk.EventResponse`, `NornsSdk.ConversationResponse`, `NornsSdk.MessageResult`,
   and `NornsSdk.StreamEvent`).
   """
+
+  @doc "The run whose tool call is being served, or nil outside a tool."
+  @spec current_run_id() :: integer() | nil
+  def current_run_id, do: Process.get(:norns_run_id)
+
+  @doc """
+  Who the serving run acts for, or nil outside a tool.
+
+  Stamped by Norns from what it verified (the API key, the channel sender,
+  the trigger, or the parent run), never from a client field:
+  `%{"kind" => "person" | "agent" | "trigger" | "api", "id" => ..., ...}`. A
+  person from a channel also has `"name"`, `"connection"`, `"channel"` and
+  `"shared"`. An `"agent"` caller (a sub-agent's run) carries `"for"`, the
+  caller its parent acted for. Empty map on a Norns that predates callers.
+  """
+  @spec current_caller() :: map() | nil
+  def current_caller, do: Process.get(:norns_caller)
+
+  @doc "`current_caller/0`, or for a sub-agent's run, the caller its parent acted for."
+  @spec acting_for() :: map() | nil
+  def acting_for, do: acting_for(current_caller())
+
+  @doc false
+  def acting_for(%{"kind" => "agent", "for" => parent}) when is_map(parent), do: parent
+  def acting_for(caller), do: caller
 end
