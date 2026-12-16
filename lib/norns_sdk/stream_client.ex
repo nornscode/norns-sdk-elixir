@@ -8,7 +8,8 @@ defmodule NornsSdk.StreamClient do
 
       {:norns_event, stream_pid, %NornsSdk.StreamEvent{type: type, data: data}}
 
-  The two terminal events are `"completed"` and `"error"`; after forwarding one
+  The terminal events are `"completed"`, `"error"` and `"superseded"` (a newer
+  message took over; its `"superseded_by_run_id"` is the run that answers); after forwarding one
   of them the process stops normally. If the socket closes before a terminal
   event (disconnect, timeout, join failure), the subscriber receives:
 
@@ -32,7 +33,7 @@ defmodule NornsSdk.StreamClient do
 
   alias NornsSdk.StreamEvent
 
-  @terminal_events ~w(completed error)
+  @terminal_events ~w(completed error superseded)
 
   @doc """
   Start streaming events for `run_id` on `agent:<agent_id>`.
@@ -89,7 +90,10 @@ defmodule NornsSdk.StreamClient do
 
   @impl Slipstream
   def handle_message(_topic, event, payload, socket) do
-    send(socket.assigns.subscriber, {:norns_event, self(), %StreamEvent{type: event, data: payload}})
+    send(
+      socket.assigns.subscriber,
+      {:norns_event, self(), %StreamEvent{type: event, data: payload}}
+    )
 
     if event in @terminal_events do
       {:stop, :normal, socket}

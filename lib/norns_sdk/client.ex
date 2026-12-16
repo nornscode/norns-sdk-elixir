@@ -18,14 +18,20 @@ defmodule NornsSdk.Client do
 
   alias NornsSdk.{AgentResponse, ConversationResponse, EventResponse, MessageResult, RunResponse}
 
-  defstruct [:base_url, :api_key]
+  defstruct [:base_url, :api_key, req_options: []]
 
-  @type t :: %__MODULE__{base_url: String.t(), api_key: String.t()}
+  @type t :: %__MODULE__{base_url: String.t(), api_key: String.t(), req_options: keyword()}
 
+  @doc """
+  A client. Options: `:api_key` (defaults to `NORNS_API_KEY`) and
+  `:req_options`, extra options for every `Req` call (e.g. an `:adapter` in
+  tests).
+  """
   def new(url, opts \\ []) do
     %__MODULE__{
       base_url: String.trim_trailing(url, "/"),
-      api_key: Keyword.get(opts, :api_key, System.get_env("NORNS_API_KEY") || "")
+      api_key: Keyword.get(opts, :api_key, System.get_env("NORNS_API_KEY") || ""),
+      req_options: Keyword.get(opts, :req_options, [])
     }
   end
 
@@ -59,14 +65,14 @@ defmodule NornsSdk.Client do
   end
 
   def create_agent(%__MODULE__{} = client, %NornsSdk.Agent{} = agent) do
-    case post(client, "/api/v2/subagents", agent_body(agent)) do
+    case post(client, "/api/v2/subagents", NornsSdk.Agent.to_body(agent)) do
       {:ok, %{"data" => a}} -> {:ok, AgentResponse.from_map(a)}
       error -> error
     end
   end
 
   def update_agent(%__MODULE__{} = client, id, %NornsSdk.Agent{} = agent) when is_integer(id) do
-    case put(client, "/api/v2/subagents/#{id}", agent_body(agent)) do
+    case put(client, "/api/v2/subagents/#{id}", NornsSdk.Agent.to_body(agent)) do
       {:ok, %{"data" => a}} -> {:ok, AgentResponse.from_map(a)}
       error -> error
     end
@@ -82,12 +88,98 @@ defmodule NornsSdk.Client do
     end
   end
 
+  # --- The Agent (the app: its whole definition, pause, spend) ---
+
+  @doc """
+  Declare an Agent's subagents in one call, as its next version. `agent` is
+  the Agent's slug (`"pls"`). Creates or updates each subagent and archives
+  the ones an earlier push declared that this one leaves out.
+
+  Options: `:channels`, the ways in, as `%{"web" => ["support-bot"]}` or a
+  list of channel maps (one naming a `"connection"` binds that connection:
+  `%{"name" => "slack", "connection" => "acme-slack", "subagent" => "support-bot",
+  "match" => %{"dm" => true}}`); `:name`, the Agent's name when the push
+  creates it. Returns the server's answer: `"version"`, `"changed"`,
+  `"diff"`, `"summary"`, `"kept"` and `"subagents"`.
+  """
+  def define(%__MODULE__{} = client, agent, subagents, opts \\ []) when is_binary(agent) do
+    body =
+      %{
+        "subagents" => Enum.map(List.wrap(subagents), &NornsSdk.Agent.to_body/1),
+        "channels" => channels_body(Keyword.get(opts, :channels))
+      }
+      |> maybe_put("name", Keyword.get(opts, :name))
+
+    data(put(client, "/api/v2/agents/#{URI.encode(agent)}", body))
+  end
+
+  defp channels_body(nil), do: []
+
+  defp channels_body(channels) when is_map(channels),
+    do:
+      Enum.map(channels, fn {name, to} -> %{"name" => to_string(name), "to" => List.wrap(to)} end)
+
+  defp channels_body(channels) when is_list(channels),
+    do: Enum.map(channels, fn ch -> Map.new(ch, fn {k, v} -> {to_string(k), v} end) end)
+
+  @doc """
+  Pause an Agent: runs under way are cancelled, messages and hook deliveries
+  are held, schedules skip, until `resume/2`. Returns the Agent.
+  """
+  def pause(%__MODULE__{} = client, agent),
+    do: data(post(client, "/api/v2/agents/#{segment(agent)}/pause", %{}))
+
+  @doc "Resume a paused Agent; what was held is delivered now."
+  def resume(%__MODULE__{} = client, agent),
+    do: data(post(client, "/api/v2/agents/#{segment(agent)}/resume", %{}))
+
+  @doc """
+  This UTC hour's and today's model spend against the caps:
+  `%{"hourly" => %{"spent_usd", "cap_usd", "resets_at", "unpriced"}, "daily" => ..., "paused" => bool}`.
+  Dollars are decimal strings.
+  """
+  def spend(%__MODULE__{} = client, agent),
+    do: data(get(client, "/api/v2/agents/#{segment(agent)}/spend"))
+
+  @doc """
+  Cap an Agent's model spend in dollars per UTC hour and day:
+  `hourly_usd:` and `daily_usd:` (a number or decimal string; `nil` removes
+  the cap, and one left out is unchanged). Over a cap, the run fails
+  `budget_exceeded` and the Agent pauses until the window ends. Needs a key
+  over every Agent.
+  """
+  def set_spend_caps(%__MODULE__{} = client, agent, caps) when is_list(caps) do
+    spend_caps =
+      for {key, field} <- [hourly_usd: "hourly_usd", daily_usd: "daily_usd"],
+          Keyword.has_key?(caps, key),
+          into: %{} do
+        {field, usd(caps[key])}
+      end
+
+    data(patch(client, "/api/v2/agents/#{segment(agent)}", %{"spend_caps" => spend_caps}))
+  end
+
+  defp usd(nil), do: nil
+  defp usd(value), do: to_string(value)
+
   # --- Messages ---
 
+  @doc """
+  Send a message to an agent.
+
+  Options: `:conversation_key`; `:source`, a label for where it came from
+  (`"slack"`), recorded as the run's origin; `:origin_run_id`, the run that
+  sent it (defaults to the serving run inside a tool, and is dropped if it is
+  in another Agent); `:input_policy` (`"queue"`, `"steer"` or `"interrupt"`)
+  for this message only; `:wait` and `:timeout`.
+
+  With `wait: true`, a run superseded under steer is followed to the run that
+  took over, and `result.run_id` is that run. Several sends can end on the
+  same run, so post a run's answer once per `run_id`.
+  """
   def send_message(%__MODULE__{} = client, agent, content, opts \\ []) do
     with {:ok, agent_id} <- resolve_agent_id(client, agent),
-         {:ok, %{"run_id" => run_id} = resp} <-
-           post(client, "/api/v2/subagents/#{agent_id}/messages", message_body(content, opts)) do
+         {:ok, %{"run_id" => run_id} = resp} <- post_message(client, agent_id, content, opts) do
       if Keyword.get(opts, :wait, false) do
         await_result(client, run_id, opts)
       else
@@ -101,7 +193,7 @@ defmodule NornsSdk.Client do
       {:ok, %RunResponse{} = run} ->
         {:ok,
          %MessageResult{
-           run_id: run_id,
+           run_id: run.run_id,
            status: run.status,
            output: run.output,
            conversation_key: Keyword.get(opts, :conversation_key),
@@ -150,6 +242,30 @@ defmodule NornsSdk.Client do
   defp message_body(content, opts) do
     %{"content" => content}
     |> maybe_put("conversation_key", Keyword.get(opts, :conversation_key))
+    |> maybe_put("source", Keyword.get(opts, :source))
+    |> maybe_put("input_policy", opts |> Keyword.get(:input_policy) |> maybe_string())
+    |> maybe_put(
+      "origin_run_id",
+      Keyword.get_lazy(opts, :origin_run_id, &NornsSdk.current_run_id/0)
+    )
+  end
+
+  defp maybe_string(nil), do: nil
+  defp maybe_string(value), do: to_string(value)
+
+  defp post_message(client, agent_id, content, opts) do
+    path = "/api/v2/subagents/#{agent_id}/messages"
+    body = message_body(content, opts)
+
+    case post(client, path, body) do
+      # The origin run is in another Agent: send without it.
+      {:error, {422, %{"error" => %{"origin_run_id" => _}}}}
+      when is_map_key(body, "origin_run_id") ->
+        post(client, path, Map.delete(body, "origin_run_id"))
+
+      result ->
+        result
+    end
   end
 
   # --- Runs ---
@@ -157,6 +273,55 @@ defmodule NornsSdk.Client do
   def get_run(%__MODULE__{} = client, run_id) do
     case get(client, "/api/v2/runs/#{run_id}") do
       {:ok, %{"data" => run}} -> {:ok, RunResponse.from_map(run)}
+      error -> error
+    end
+  end
+
+  @doc """
+  The account's runs, most recent first. Options: `:limit` (default 50),
+  `:status`, `:agent_id` (a subagent id), and `:outcome`: runs whose newest
+  outcome has that label, or `"any"` (has one) or `"none"`.
+  """
+  def list_runs(%__MODULE__{} = client, opts \\ []) do
+    query =
+      [limit: Keyword.get(opts, :limit, 50)]
+      |> maybe_query(:status, Keyword.get(opts, :status))
+      |> maybe_query(:subagent_id, Keyword.get(opts, :agent_id))
+      |> maybe_query(:outcome, Keyword.get(opts, :outcome))
+
+    case get(client, "/api/v2/runs?" <> URI.encode_query(query)) do
+      {:ok, %{"data" => runs}} -> {:ok, Enum.map(runs, &RunResponse.from_map/1)}
+      error -> error
+    end
+  end
+
+  defp maybe_query(query, _key, nil), do: query
+  defp maybe_query(query, key, value), do: query ++ [{key, value}]
+
+  @doc """
+  Record how a run turned out, any time after it: a short label (`"good"`,
+  `"performed"`) and options `:score` (higher is better), `:text` and `:key`
+  (a key the run already has is not recorded twice). The agent's history
+  tools see outcomes, so it can look up what worked.
+  """
+  def record_outcome(%__MODULE__{} = client, run_id, label, opts \\ []) when is_binary(label) do
+    body =
+      %{"label" => label}
+      |> maybe_put("score", Keyword.get(opts, :score))
+      |> maybe_put("text", Keyword.get(opts, :text))
+      |> maybe_put("key", Keyword.get(opts, :key))
+
+    data(post(client, "/api/v2/runs/#{run_id}/outcomes", body))
+  end
+
+  @doc "A run's outcomes, oldest first."
+  def list_outcomes(%__MODULE__{} = client, run_id),
+    do: data(get(client, "/api/v2/runs/#{run_id}/outcomes"))
+
+  @doc "Cancel a run under way."
+  def cancel_run(%__MODULE__{} = client, run_id) do
+    case post(client, "/api/v2/runs/#{run_id}/cancel", %{}) do
+      {:ok, _} -> :ok
       error -> error
     end
   end
@@ -205,7 +370,7 @@ defmodule NornsSdk.Client do
 
       {:norns_event, stream_pid, %NornsSdk.StreamEvent{type: type, data: data}}
 
-  The terminal events are `"completed"` and `"error"`; the stream process stops
+  The terminal events are `"completed"`, `"error"` and `"superseded"`; the stream process stops
   after forwarding one. If the socket closes first, the subscriber receives
   `{:norns_closed, stream_pid, reason}`. Returns `{:ok, stream_pid}`.
 
@@ -229,8 +394,7 @@ defmodule NornsSdk.Client do
     subscriber = Keyword.get(opts, :subscriber, self())
 
     with {:ok, agent_id} <- resolve_agent_id(client, agent),
-         {:ok, %{"run_id" => run_id}} <-
-           post(client, "/api/v2/subagents/#{agent_id}/messages", message_body(content, opts)) do
+         {:ok, %{"run_id" => run_id}} <- post_message(client, agent_id, content, opts) do
       NornsSdk.StreamClient.start_link(
         base_url: client.base_url,
         api_key: client.api_key,
@@ -253,10 +417,16 @@ defmodule NornsSdk.Client do
       {:error, :timeout}
     else
       case get_run(client, run_id) do
+        # A newer message took over (steer): wait for the run that answers.
+        {:ok, %RunResponse{status: "superseded", superseded_by_run_id: next}}
+        when is_integer(next) ->
+          poll_loop(client, next, deadline, interval)
+
         # "waiting" is not terminal, but it is a stopping point: the agent is
         # parked on a question and will not progress until someone answers.
+        # "superseded" with no successor is an interrupt: nothing will answer.
         {:ok, %RunResponse{status: status} = run}
-        when status in ["completed", "failed", "error", "waiting"] ->
+        when status in ["completed", "failed", "error", "waiting", "superseded"] ->
           {:ok, run}
 
         {:ok, _} ->
@@ -280,7 +450,7 @@ defmodule NornsSdk.Client do
   end
 
   defp get(client, path) do
-    case Req.get(client.base_url <> path, headers: auth_headers(client)) do
+    case Req.get(client.base_url <> path, req_opts(client)) do
       {:ok, %Req.Response{status: status, body: body}} when status in 200..299 -> {:ok, body}
       {:ok, %Req.Response{status: status, body: body}} -> {:error, {status, body}}
       {:error, reason} -> {:error, reason}
@@ -288,7 +458,7 @@ defmodule NornsSdk.Client do
   end
 
   defp post(client, path, body) do
-    case Req.post(client.base_url <> path, json: body, headers: auth_headers(client)) do
+    case Req.post(client.base_url <> path, [json: body] ++ req_opts(client)) do
       {:ok, %Req.Response{status: status, body: body}} when status in 200..299 -> {:ok, body}
       {:ok, %Req.Response{status: status, body: body}} -> {:error, {status, body}}
       {:error, reason} -> {:error, reason}
@@ -296,15 +466,31 @@ defmodule NornsSdk.Client do
   end
 
   defp put(client, path, body) do
-    case Req.put(client.base_url <> path, json: body, headers: auth_headers(client)) do
+    case Req.put(client.base_url <> path, [json: body] ++ req_opts(client)) do
       {:ok, %Req.Response{status: status, body: body}} when status in 200..299 -> {:ok, body}
       {:ok, %Req.Response{status: status, body: body}} -> {:error, {status, body}}
       {:error, reason} -> {:error, reason}
     end
   end
 
+  defp patch(client, path, body) do
+    case Req.patch(client.base_url <> path, [json: body] ++ req_opts(client)) do
+      {:ok, %Req.Response{status: status, body: body}} when status in 200..299 -> {:ok, body}
+      {:ok, %Req.Response{status: status, body: body}} -> {:error, {status, body}}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  defp data({:ok, %{"data" => data}}), do: {:ok, data}
+  defp data({:ok, other}), do: {:ok, other}
+  defp data(error), do: error
+
+  defp segment(agent), do: agent |> to_string() |> URI.encode()
+
+  defp req_opts(client), do: [headers: auth_headers(client)] ++ client.req_options
+
   defp delete(client, path) do
-    case Req.delete(client.base_url <> path, headers: auth_headers(client)) do
+    case Req.delete(client.base_url <> path, req_opts(client)) do
       {:ok, %Req.Response{status: status}} when status in 200..299 -> :ok
       {:ok, %Req.Response{status: status, body: body}} -> {:error, {status, body}}
       {:error, reason} -> {:error, reason}
@@ -313,23 +499,6 @@ defmodule NornsSdk.Client do
 
   defp auth_headers(client) do
     [{"authorization", "Bearer #{client.api_key}"}]
-  end
-
-  defp agent_body(%NornsSdk.Agent{} = agent) do
-    %{
-      "name" => agent.name,
-      "system_prompt" => agent.system_prompt,
-      "model" => agent.model,
-      "max_steps" => agent.max_steps,
-      "model_config" => %{
-        "mode" => to_string(agent.mode),
-        "checkpoint_policy" => to_string(agent.checkpoint_policy),
-        "context_strategy" => to_string(agent.context_strategy),
-        "context_window" => agent.context_window,
-        "on_failure" => to_string(agent.on_failure),
-        "context_policy" => NornsSdk.Agent.context_policy(agent)
-      }
-    }
   end
 
   defp maybe_put(map, _key, nil), do: map

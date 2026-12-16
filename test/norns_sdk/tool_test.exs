@@ -24,6 +24,21 @@ defmodule NornsSdk.ToolTest do
     end
   end
 
+  defmodule PackedTool do
+    use NornsSdk.Tool, name: "open_pr", description: "Open a pull request", pack: "coding"
+
+    @impl true
+    def input_schema, do: %{"type" => "object", "properties" => %{}}
+
+    @impl true
+    def execute(_), do: {:ok, "ok"}
+  end
+
+  test "a tool's pack is in its registration" do
+    assert PackedTool.to_registration()["pack"] == "coding"
+    refute Map.has_key?(EchoTool.to_registration(), "pack")
+  end
+
   defmodule DangerousTool do
     use NornsSdk.Tool,
       name: "dangerous",

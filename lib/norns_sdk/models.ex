@@ -11,7 +11,17 @@ defmodule NornsSdk.RunResponse do
     :conversation_id,
     :trigger_type,
     :waiting_for,
-    :inserted_at
+    :inserted_at,
+    # Set when a newer message took over (input policy steer): the run that
+    # answers instead.
+    :superseded_by_run_id,
+    # The run whose tool call started this one.
+    :origin_run_id,
+    origin: %{},
+    # Who the run acts for, as Norns verified it (see NornsSdk.current_caller/0).
+    caller: %{},
+    # How it turned out, oldest first (NornsSdk.Client.record_outcome/4).
+    outcomes: []
   ]
 
   @type t :: %__MODULE__{
@@ -22,7 +32,12 @@ defmodule NornsSdk.RunResponse do
           conversation_id: integer() | nil,
           trigger_type: String.t(),
           waiting_for: NornsSdk.WaitingFor.t() | nil,
-          inserted_at: String.t() | nil
+          inserted_at: String.t() | nil,
+          superseded_by_run_id: integer() | nil,
+          origin_run_id: integer() | nil,
+          origin: map(),
+          caller: map(),
+          outcomes: [map()]
         }
 
   @doc "Parse a decoded API map (string keys) into a `RunResponse`."
@@ -36,7 +51,12 @@ defmodule NornsSdk.RunResponse do
       conversation_id: data["conversation_id"],
       trigger_type: Map.get(data, "trigger_type", "message"),
       waiting_for: NornsSdk.WaitingFor.from_map(data["waiting_for"]),
-      inserted_at: data["inserted_at"]
+      inserted_at: data["inserted_at"],
+      superseded_by_run_id: data["superseded_by_run_id"],
+      origin_run_id: data["origin_run_id"],
+      origin: data["origin"] || %{},
+      caller: data["caller"] || %{},
+      outcomes: data["outcomes"] || []
     }
   end
 
@@ -196,6 +216,11 @@ defmodule NornsSdk.MessageResult do
   @spec waiting?(t()) :: boolean()
   def waiting?(%__MODULE__{status: "waiting"}), do: true
   def waiting?(%__MODULE__{}), do: false
+
+  @doc "Whether a newer message interrupted the run (input policy interrupt): nothing will answer."
+  @spec superseded?(t()) :: boolean()
+  def superseded?(%__MODULE__{status: "superseded"}), do: true
+  def superseded?(%__MODULE__{}), do: false
 end
 
 defmodule NornsSdk.StreamEvent do
