@@ -61,11 +61,7 @@ defmodule NornsSdk.Format do
     date = task["date"]
 
     prompt
-    |> then(fn p ->
-      if is_binary(summary) and summary != "",
-        do: p <> "\n\nSummary of earlier conversation: " <> summary,
-        else: p
-    end)
+    |> then(fn p -> if is_binary(summary) and summary != "", do: p <> "\n\nSummary of earlier conversation: " <> summary, else: p end)
     |> then(fn p -> if date, do: p <> "\n\nCurrent date: #{date}.", else: p end)
   end
 
@@ -105,12 +101,8 @@ defmodule NornsSdk.Format do
     "Agent '#{data["agent_name"]}' is not in this agent's allowed sub-agents."
   end
 
-  defp render_kind("subagent_list_denied", _data, _content),
-    do: "Listing agents is not permitted for this agent."
-
-  defp render_kind("subagent_not_found", data, _content),
-    do: "Agent '#{data["agent_name"]}' not found"
-
+  defp render_kind("subagent_list_denied", _data, _content), do: "Listing agents is not permitted for this agent."
+  defp render_kind("subagent_not_found", data, _content), do: "Agent '#{data["agent_name"]}' not found"
   defp render_kind("subagent_self", _data, _content), do: "Cannot launch self as a sub-agent"
 
   defp render_kind("subagent_missing", data, _content) do
@@ -122,11 +114,7 @@ defmodule NornsSdk.Format do
   end
 
   defp render_kind("subagent_completed", data, content) do
-    Jason.encode!(%{
-      "run_id" => data["run_id"],
-      "status" => "completed",
-      "output" => content || ""
-    })
+    Jason.encode!(%{"run_id" => data["run_id"], "status" => "completed", "output" => content || ""})
   end
 
   defp render_kind("subagent_failed", data, content) do
@@ -167,8 +155,7 @@ defmodule NornsSdk.Format do
   @doc "The messages for a compaction call: the folded history, rendered, then the instruction."
   @spec compaction_messages(map()) :: [map()]
   def compaction_messages(task) do
-    render_messages(task["messages"] || []) ++
-      [%{"role" => "user", "content" => @compaction_instruction}]
+    render_messages(task["messages"] || []) ++ [%{"role" => "user", "content" => @compaction_instruction}]
   end
 
   @doc "Rendered messages, elided unless core manages the context itself (`context_policy` in the envelope)."
@@ -186,8 +173,7 @@ defmodule NornsSdk.Format do
     {old, recent} = Enum.split(messages, length(messages) - 2)
 
     Enum.map(old, fn
-      %{"role" => "tool", "content" => content} = msg
-      when is_binary(content) and byte_size(content) > @tool_result_cap ->
+      %{"role" => "tool", "content" => content} = msg when is_binary(content) and byte_size(content) > @tool_result_cap ->
         Map.put(msg, "content", String.slice(content, 0, @tool_result_cap) <> "...(truncated)")
 
       msg ->
@@ -305,9 +291,7 @@ defmodule NornsSdk.Format do
   defp put_count(usage, _key, _n), do: usage
 
   # The model that served the call, so core can price it from the event.
-  defp put_model(result, model) when is_binary(model) and model != "",
-    do: Map.put(result, "model", model)
-
+  defp put_model(result, model) when is_binary(model) and model != "", do: Map.put(result, "model", model)
   defp put_model(result, _model), do: result
 
   # --- Neutral → Anthropic API (kept for direct API use / testing) ---
@@ -390,23 +374,12 @@ defmodule NornsSdk.Format do
 
   defp infer_provider(model) do
     cond do
-      String.starts_with?(model, "claude") ->
-        "anthropic"
-
-      String.starts_with?(model, "gpt") ->
-        "openai"
-
-      String.starts_with?(model, "o1") or String.starts_with?(model, "o3") ->
-        "openai"
-
-      String.starts_with?(model, "gemini") ->
-        "google"
-
-      String.starts_with?(model, "mistral") or String.starts_with?(model, "codestral") ->
-        "mistral"
-
-      true ->
-        "anthropic"
+      String.starts_with?(model, "claude") -> "anthropic"
+      String.starts_with?(model, "gpt") -> "openai"
+      String.starts_with?(model, "o1") or String.starts_with?(model, "o3") -> "openai"
+      String.starts_with?(model, "gemini") -> "google"
+      String.starts_with?(model, "mistral") or String.starts_with?(model, "codestral") -> "mistral"
+      true -> "anthropic"
     end
   end
 

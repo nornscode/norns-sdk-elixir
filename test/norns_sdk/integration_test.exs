@@ -186,8 +186,7 @@ defmodule NornsSdk.IntegrationTest do
 
   defp collect_stream(acc, timeout) do
     receive do
-      {:norns_event, _pid, %NornsSdk.StreamEvent{type: type} = ev}
-      when type in ["completed", "error"] ->
+      {:norns_event, _pid, %NornsSdk.StreamEvent{type: type} = ev} when type in ["completed", "error"] ->
         Enum.reverse([ev | acc])
 
       {:norns_event, _pid, ev} ->

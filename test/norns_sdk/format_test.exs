@@ -13,10 +13,7 @@ defmodule NornsSdk.FormatTest do
 
   test "converts assistant message with text only" do
     messages = [%{"role" => "assistant", "content" => "Hi there"}]
-
-    assert Format.to_anthropic_messages(messages) == [
-             %{"role" => "assistant", "content" => "Hi there"}
-           ]
+    assert Format.to_anthropic_messages(messages) == [%{"role" => "assistant", "content" => "Hi there"}]
   end
 
   test "converts assistant message with tool calls" do
@@ -34,13 +31,7 @@ defmodule NornsSdk.FormatTest do
     assert msg["role"] == "assistant"
     assert [text_block, tool_block] = msg["content"]
     assert text_block == %{"type" => "text", "text" => "Let me search."}
-
-    assert tool_block == %{
-             "type" => "tool_use",
-             "id" => "tc_1",
-             "name" => "search",
-             "input" => %{"query" => "test"}
-           }
+    assert tool_block == %{"type" => "tool_use", "id" => "tc_1", "name" => "search", "input" => %{"query" => "test"}}
   end
 
   test "converts assistant message with tool calls but no text" do
@@ -74,13 +65,7 @@ defmodule NornsSdk.FormatTest do
 
   test "tool result with is_error flag" do
     messages = [
-      %{
-        "role" => "tool",
-        "tool_call_id" => "tc_1",
-        "name" => "search",
-        "content" => "boom",
-        "is_error" => true
-      }
+      %{"role" => "tool", "tool_call_id" => "tc_1", "name" => "search", "content" => "boom", "is_error" => true}
     ]
 
     [msg] = Format.to_anthropic_messages(messages)
@@ -96,12 +81,7 @@ defmodule NornsSdk.FormatTest do
         "content" => "",
         "tool_calls" => [%{"id" => "tc_1", "name" => "search", "arguments" => %{"q" => "cats"}}]
       },
-      %{
-        "role" => "tool",
-        "tool_call_id" => "tc_1",
-        "name" => "search",
-        "content" => "found cats"
-      },
+      %{"role" => "tool", "tool_call_id" => "tc_1", "name" => "search", "content" => "found cats"},
       %{"role" => "assistant", "content" => "Here are the results."}
     ]
 
@@ -117,11 +97,7 @@ defmodule NornsSdk.FormatTest do
 
   test "converts neutral tool defs to anthropic format" do
     tools = [
-      %{
-        "name" => "search",
-        "description" => "Search things",
-        "parameters" => %{"type" => "object"}
-      }
+      %{"name" => "search", "description" => "Search things", "parameters" => %{"type" => "object"}}
     ]
 
     [tool] = Format.to_anthropic_tools(tools)
@@ -202,18 +178,13 @@ defmodule NornsSdk.FormatTest do
   # --- normalize_model/1 ---
 
   test "passes through model with provider prefix" do
-    assert Format.normalize_model("anthropic:claude-sonnet-4-20250514") ==
-             "anthropic:claude-sonnet-4-20250514"
-
+    assert Format.normalize_model("anthropic:claude-sonnet-4-20250514") == "anthropic:claude-sonnet-4-20250514"
     assert Format.normalize_model("openai:gpt-4o") == "openai:gpt-4o"
   end
 
   test "infers anthropic for claude models" do
-    assert Format.normalize_model("claude-sonnet-4-20250514") ==
-             "anthropic:claude-sonnet-4-20250514"
-
-    assert Format.normalize_model("claude-haiku-4-5-20251001") ==
-             "anthropic:claude-haiku-4-5-20251001"
+    assert Format.normalize_model("claude-sonnet-4-20250514") == "anthropic:claude-sonnet-4-20250514"
+    assert Format.normalize_model("claude-haiku-4-5-20251001") == "anthropic:claude-haiku-4-5-20251001"
   end
 
   test "infers openai for gpt/o1/o3 models" do
@@ -270,11 +241,7 @@ defmodule NornsSdk.FormatTest do
   # --- worker-side rendering (opaque content) ---
 
   test "composes the system prompt from the envelope" do
-    assert Format.compose_system_prompt(%{
-             "system_prompt" => "You help.",
-             "summary" => "Likes cats.",
-             "date" => "2026-09-09"
-           }) ==
+    assert Format.compose_system_prompt(%{"system_prompt" => "You help.", "summary" => "Likes cats.", "date" => "2026-09-09"}) ==
              "You help.\n\nSummary of earlier conversation: Likes cats.\n\nCurrent date: 2026-09-09."
 
     assert Format.compose_system_prompt(%{"system_prompt" => "You help."}) == "You help."
@@ -285,61 +252,21 @@ defmodule NornsSdk.FormatTest do
     assert Format.render_message(plain) == plain
 
     assert %{"content" => "Timer completed."} =
-             Format.render_message(%{
-               "role" => "tool",
-               "kind" => "timer_completed",
-               "data" => %{},
-               "content" => ""
-             })
+             Format.render_message(%{"role" => "tool", "kind" => "timer_completed", "data" => %{}, "content" => ""})
 
     assert %{"content" => "Tool 'send_email' is not in this agent's allowed tools."} =
-             Format.render_message(%{
-               "role" => "tool",
-               "kind" => "tool_denied",
-               "data" => %{"tool_name" => "send_email"},
-               "content" => ""
-             })
+             Format.render_message(%{"role" => "tool", "kind" => "tool_denied", "data" => %{"tool_name" => "send_email"}, "content" => ""})
 
-    rendered =
-      Format.render_message(%{
-        "role" => "user",
-        "kind" => "inherited_context",
-        "content" => %{"ticket_id" => "T-123"}
-      })
-
-    assert rendered["content"] ==
-             "[Inherited context from parent agent]\n{\"ticket_id\":\"T-123\"}"
-
+    rendered = Format.render_message(%{"role" => "user", "kind" => "inherited_context", "content" => %{"ticket_id" => "T-123"}})
+    assert rendered["content"] == "[Inherited context from parent agent]\n{\"ticket_id\":\"T-123\"}"
     refute Map.has_key?(rendered, "kind")
 
-    done =
-      Format.render_message(%{
-        "role" => "tool",
-        "kind" => "subagent_completed",
-        "data" => %{"run_id" => 7, "status" => "completed"},
-        "content" => "42"
-      })
-
-    assert Jason.decode!(done["content"]) == %{
-             "run_id" => 7,
-             "status" => "completed",
-             "output" => "42"
-           }
+    done = Format.render_message(%{"role" => "tool", "kind" => "subagent_completed", "data" => %{"run_id" => 7, "status" => "completed"}, "content" => "42"})
+    assert Jason.decode!(done["content"]) == %{"run_id" => 7, "status" => "completed", "output" => "42"}
   end
 
   test "renders kinds inside to_req_llm_context" do
-    ctx =
-      Format.to_req_llm_context([
-        %{
-          "role" => "tool",
-          "tool_call_id" => "c1",
-          "name" => "wait",
-          "kind" => "timer_completed",
-          "data" => %{},
-          "content" => ""
-        }
-      ])
-
+    ctx = Format.to_req_llm_context([%{"role" => "tool", "tool_call_id" => "c1", "name" => "wait", "kind" => "timer_completed", "data" => %{}, "content" => ""}])
     [msg] = ctx.messages
     assert msg.role == :tool
   end
@@ -349,17 +276,9 @@ defmodule NornsSdk.FormatTest do
 
     messages = [
       %{"role" => "user", "content" => "go"},
-      %{
-        "role" => "assistant",
-        "content" => "",
-        "tool_calls" => [%{"id" => "c1", "name" => "t", "arguments" => %{}}]
-      },
+      %{"role" => "assistant", "content" => "", "tool_calls" => [%{"id" => "c1", "name" => "t", "arguments" => %{}}]},
       %{"role" => "tool", "tool_call_id" => "c1", "content" => long},
-      %{
-        "role" => "assistant",
-        "content" => "",
-        "tool_calls" => [%{"id" => "c2", "name" => "t", "arguments" => %{}}]
-      },
+      %{"role" => "assistant", "content" => "", "tool_calls" => [%{"id" => "c2", "name" => "t", "arguments" => %{}}]},
       %{"role" => "tool", "tool_call_id" => "c2", "content" => long}
     ]
 
@@ -372,11 +291,7 @@ defmodule NornsSdk.FormatTest do
   test "final_output falls back to the last substantive assistant turn" do
     messages = [
       %{"role" => "user", "content" => "go"},
-      %{
-        "role" => "assistant",
-        "content" => "Here's what I found.",
-        "tool_calls" => [%{"id" => "c1", "name" => "t", "arguments" => %{}}]
-      },
+      %{"role" => "assistant", "content" => "Here's what I found.", "tool_calls" => [%{"id" => "c1", "name" => "t", "arguments" => %{}}]},
       %{"role" => "tool", "tool_call_id" => "c1", "content" => "r"}
     ]
 
@@ -388,11 +303,7 @@ defmodule NornsSdk.FormatTest do
 
   test "converts neutral tool defs to ReqLLM tools" do
     tools = [
-      %{
-        "name" => "search",
-        "description" => "Search things",
-        "parameters" => %{"type" => "object"}
-      }
+      %{"name" => "search", "description" => "Search things", "parameters" => %{"type" => "object"}}
     ]
 
     result = Format.to_req_llm_tools(tools)
@@ -474,25 +385,12 @@ defmodule NornsSdk.FormatTest do
       task = %{
         "messages" => [
           %{"role" => "user", "content" => "go"},
-          %{
-            "role" => "tool",
-            "tool_call_id" => "c1",
-            "name" => "wait",
-            "kind" => "timer_completed",
-            "data" => %{},
-            "content" => ""
-          }
+          %{"role" => "tool", "tool_call_id" => "c1", "name" => "wait", "kind" => "timer_completed", "data" => %{}, "content" => ""}
         ]
       }
 
       messages = Format.compaction_messages(task)
-
-      assert [
-               %{"role" => "user", "content" => "go"},
-               %{"role" => "tool", "content" => "Timer completed."},
-               %{"role" => "user", "content" => instruction}
-             ] = messages
-
+      assert [%{"role" => "user", "content" => "go"}, %{"role" => "tool", "content" => "Timer completed."}, %{"role" => "user", "content" => instruction}] = messages
       assert instruction =~ "Write a summary of the conversation so far"
     end
 
@@ -511,13 +409,9 @@ defmodule NornsSdk.FormatTest do
       assert String.length(elided) < 300
 
       assert [_, %{"content" => ^big} | _] =
-               Format.messages_for_task(%{
-                 "messages" => messages,
-                 "context_policy" => %{"compact_at" => 1, "keep" => 1}
-               })
+               Format.messages_for_task(%{"messages" => messages, "context_policy" => %{"compact_at" => 1, "keep" => 1}})
     end
   end
-
   # --- usage and model for pricing ---
 
   defp req_llm_response(usage) do
@@ -555,19 +449,10 @@ defmodule NornsSdk.FormatTest do
   end
 
   test "leaves input_tokens alone where the provider already counts the cache in it" do
-    usage = %{
-      input_tokens: 4_000,
-      output_tokens: 5,
-      prompt_tokens_details: %{cached_tokens: 3_000}
-    }
+    usage = %{input_tokens: 4_000, output_tokens: 5, prompt_tokens_details: %{cached_tokens: 3_000}}
 
     result = Format.from_req_llm_response(req_llm_response(usage))
-
-    assert result["usage"] == %{
-             "input_tokens" => 4_000,
-             "output_tokens" => 5,
-             "cache_read_tokens" => 3_000
-           }
+    assert result["usage"] == %{"input_tokens" => 4_000, "output_tokens" => 5, "cache_read_tokens" => 3_000}
   end
 
   test "an Anthropic body's cache counts and model reach the neutral result" do

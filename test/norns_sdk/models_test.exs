@@ -50,9 +50,7 @@ defmodule NornsSdk.ModelsTest do
 
   describe "EventResponse.from_map/1" do
     test "parses an event and defaults payload/source" do
-      event =
-        EventResponse.from_map(%{"id" => 1, "sequence" => 0, "event_type" => "llm_response"})
-
+      event = EventResponse.from_map(%{"id" => 1, "sequence" => 0, "event_type" => "llm_response"})
       assert event.event_type == "llm_response"
       assert event.payload == %{}
       assert event.source == ""
