@@ -162,6 +162,82 @@ defmodule NornsSdk.Client do
   defp usd(nil), do: nil
   defp usd(value), do: to_string(value)
 
+  # --- Agent records (the /api/v2/agents resource itself) ---
+
+  @doc """
+  List the Agents this key can see, as plain maps. `archived: true` lists the
+  archived ones.
+  """
+  @spec list_agent_records(t(), keyword()) :: {:ok, [map()]} | {:error, term()}
+  def list_agent_records(%__MODULE__{} = client, opts \\ []) do
+    query = if Keyword.get(opts, :archived) == true, do: "?archived=true", else: ""
+    data(get(client, "/api/v2/agents" <> query))
+  end
+
+  @doc """
+  Create an Agent called `name`. Options: `:slug`, `:workers`
+  (`"shared"` or `"own"`) and `:definition_owner`; only those given are sent,
+  and Norns fills in the rest. Returns the new Agent as a map. A creator key
+  may only create Agents on shared workers.
+  """
+  @spec create_agent_record(t(), String.t(), keyword()) :: {:ok, map()} | {:error, term()}
+  def create_agent_record(%__MODULE__{} = client, name, opts \\ []) do
+    body =
+      %{"name" => name}
+      |> maybe_put("slug", opts[:slug])
+      |> maybe_put("workers", opts[:workers])
+      |> maybe_put("definition_owner", opts[:definition_owner])
+
+    data(post(client, "/api/v2/agents", body))
+  end
+
+  @doc """
+  Fetch one Agent, by slug or id. Returns the Agent map, including its
+  `"subagents"`.
+  """
+  @spec get_agent_record(t(), String.t() | integer()) :: {:ok, map()} | {:error, term()}
+  def get_agent_record(%__MODULE__{} = client, agent),
+    do: data(get(client, "/api/v2/agents/#{segment(agent)}"))
+
+  @doc """
+  Delete an Agent, or archive it if it ever held a subagent (it is archived
+  with its subagents; runs stay). Returns `:ok`. Answers
+  `{:error, {409, body}}` when a subagent has a run in progress or for the
+  default Agent, which can't be deleted. `force: true` archives even with a
+  subagent run under way. A creator key gets `{:error, {403, body}}`.
+  """
+  @spec delete_agent_record(t(), String.t() | integer(), keyword()) :: :ok | {:error, term()}
+  def delete_agent_record(%__MODULE__{} = client, agent, opts \\ []) do
+    query = if Keyword.get(opts, :force) == true, do: "?force=true", else: ""
+    delete(client, "/api/v2/agents/#{segment(agent)}" <> query)
+  end
+
+  @doc """
+  Restore an archived Agent and the subagents archived with it. Returns the
+  Agent map plus `"restored"` and `"skipped"`. A creator key gets
+  `{:error, {403, body}}`.
+  """
+  @spec restore_agent_record(t(), String.t() | integer()) :: {:ok, map()} | {:error, term()}
+  def restore_agent_record(%__MODULE__{} = client, agent),
+    do: data(post(client, "/api/v2/agents/#{segment(agent)}/restore", %{}))
+
+  @doc """
+  The Agent's current definition: a map with `"number"`, `"diff"`,
+  `"summary"`, `"inserted_at"` and `"definition"`. `{:error, {404, body}}`
+  when none has been pushed.
+  """
+  @spec get_agent_definition(t(), String.t() | integer()) :: {:ok, map()} | {:error, term()}
+  def get_agent_definition(%__MODULE__{} = client, agent),
+    do: data(get(client, "/api/v2/agents/#{segment(agent)}/definition"))
+
+  @doc """
+  The Agent's definition versions: a list of maps with `"number"`, `"diff"`,
+  `"summary"` and `"inserted_at"`.
+  """
+  @spec list_agent_versions(t(), String.t() | integer()) :: {:ok, [map()]} | {:error, term()}
+  def list_agent_versions(%__MODULE__{} = client, agent),
+    do: data(get(client, "/api/v2/agents/#{segment(agent)}/versions"))
+
   # --- Messages ---
 
   @doc """

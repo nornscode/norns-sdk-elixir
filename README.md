@@ -128,6 +128,20 @@ NornsSdk.Client.spend(client, "pls")        # this hour's and today's spend agai
 
 `define/4` pushes the whole definition as the Agent's next version and archives subagents an earlier push declared and this one leaves out. A worker does it on start with `definition: [agent: "pls", channels: ...]`. Over a spend cap, the run fails with `budget_exceeded` and the Agent pauses until the hour or day ends. Setting caps needs a key over every Agent.
 
+### Agent records
+
+The Agents themselves (create, archive, restore, definition history). Results are plain maps.
+
+```elixir
+{:ok, agent} = NornsSdk.Client.create_agent_record(client, "PLS", slug: "pls")
+{:ok, agents} = NornsSdk.Client.list_agent_records(client, archived: true)
+{:ok, _} = NornsSdk.Client.get_agent_record(client, "pls")
+{:ok, %{"number" => _, "definition" => _}} = NornsSdk.Client.get_agent_definition(client, "pls")
+{:ok, versions} = NornsSdk.Client.list_agent_versions(client, "pls")
+:ok = NornsSdk.Client.delete_agent_record(client, "pls", force: true)  # 409 if a run is in progress without force
+{:ok, %{"restored" => _, "skipped" => _}} = NornsSdk.Client.restore_agent_record(client, "pls")
+```
+
 ## Human-in-the-loop
 
 An agent can call the built-in `ask_human` tool to pause and ask a question.
