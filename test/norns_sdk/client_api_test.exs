@@ -1240,4 +1240,168 @@ defmodule NornsSdk.ClientApiTest do
       assert {:error, {404, _}} = Client.delete_hook(c, 9)
     end
   end
+
+  describe "sessions, keys and workers" do
+    test "list_sessions sends no query by default and unwraps data" do
+      c = client(fn _ -> {200, %{"data" => [%{"id" => 1}]}} end)
+      assert {:ok, [%{"id" => 1}]} = Client.list_sessions(c)
+      assert_received {:request, "GET", "/api/v2/sessions", nil}
+    end
+
+    test "list_sessions sends each option given, booleans as strings" do
+      c = client(fn _ -> {200, %{"data" => []}} end)
+      assert {:ok, []} = Client.list_sessions(c, limit: 5, archived: true, subagents: false)
+      assert_received {:request, "GET", "/api/v2/sessions?limit=5&archived=true&subagents=false", nil}
+
+      assert {:ok, []} = Client.list_sessions(c, archived: false)
+      assert_received {:request, "GET", "/api/v2/sessions?archived=false", nil}
+    end
+
+    test "get_session returns the session and encodes the id" do
+      c = client(fn _ -> {200, %{"data" => %{"id" => 4, "messages" => [], "runs" => []}}} end)
+      assert {:ok, %{"id" => 4, "messages" => [], "runs" => []}} = Client.get_session(c, "a b")
+      assert_received {:request, "GET", "/api/v2/sessions/a%20b", nil}
+    end
+
+    test "get_session and list_sessions pass errors through" do
+      c = client(fn _ -> {404, %{"error" => "not found"}} end)
+      assert {:error, {404, %{"error" => "not found"}}} = Client.get_session(c, 9)
+
+      c = client(fn _ -> {403, %{"error" => "forbidden"}} end)
+      assert {:error, {403, _}} = Client.list_sessions(c)
+    end
+
+    test "update_session sends the title, also nil and empty" do
+      c = client(fn _ -> {200, %{"data" => %{"id" => 4, "title" => "x"}}} end)
+      assert {:ok, %{"id" => 4}} = Client.update_session(c, 4, title: "x")
+      assert_received {:request, "PATCH", "/api/v2/sessions/4", %{"title" => "x"}}
+
+      assert {:ok, _} = Client.update_session(c, 4, title: nil)
+      assert_received {:request, "PATCH", "/api/v2/sessions/4", body}
+      assert body == %{"title" => nil}
+
+      assert {:ok, _} = Client.update_session(c, 4, title: "")
+      assert_received {:request, "PATCH", "/api/v2/sessions/4", %{"title" => ""}}
+    end
+
+    test "update_session without title sends no title key" do
+      c = client(fn _ -> {200, %{"data" => %{"id" => 4}}} end)
+      assert {:ok, _} = Client.update_session(c, 4, [])
+      assert_received {:request, "PATCH", "/api/v2/sessions/4", body}
+      refute Map.has_key?(body || %{}, "title")
+    end
+
+    test "update_session returns a 404" do
+      c = client(fn _ -> {404, %{"error" => "not found"}} end)
+      assert {:error, {404, _}} = Client.update_session(c, 4, title: "x")
+    end
+
+    test "delete_session archives, with and without force" do
+      c = client(fn _ -> {204, nil} end)
+      assert :ok = Client.delete_session(c, 4)
+      assert_received {:request, "DELETE", "/api/v2/sessions/4", nil}
+
+      assert :ok = Client.delete_session(c, 4, force: true)
+      assert_received {:request, "DELETE", "/api/v2/sessions/4?force=true", nil}
+
+      assert :ok = Client.delete_session(c, 4, force: false)
+      assert_received {:request, "DELETE", "/api/v2/sessions/4?force=false", nil}
+    end
+
+    test "delete_session passes a 409 and a 404 through" do
+      c = client(fn _ -> {409, %{"error" => "session has an active run"}} end)
+      assert {:error, {409, %{"error" => "session has an active run"}}} = Client.delete_session(c, 4)
+
+      c = client(fn _ -> {404, %{"error" => "not found"}} end)
+      assert {:error, {404, _}} = Client.delete_session(c, 4)
+    end
+
+    test "restore_session posts an empty body and returns the session" do
+      c = client(fn _ -> {200, %{"data" => %{"id" => 4, "archived_at" => nil}}} end)
+      assert {:ok, %{"id" => 4, "archived_at" => nil}} = Client.restore_session(c, 4)
+      assert_received {:request, "POST", "/api/v2/sessions/4/restore", body}
+      assert body == %{}
+
+      c = client(fn _ -> {404, %{"error" => "not found"}} end)
+      assert {:error, {404, _}} = Client.restore_session(c, 4)
+    end
+
+    test "create_key sends an api scope and returns the token" do
+      c =
+        client(fn _ ->
+          {201, %{"data" => %{"name" => "ci", "scope" => %{}, "token" => "nrn_secret"}}}
+        end)
+
+      assert {:ok, %{"name" => "ci", "token" => "nrn_secret"}} =
+               Client.create_key(c, "ci", %{kind: "api", agents: [1, "bot"], acts_for_people: true})
+
+      assert_received {:request, "POST", "/api/v2/keys", body}
+
+      assert body == %{
+               "name" => "ci",
+               "scope" => %{"kind" => "api", "agents" => [1, "bot"], "acts_for_people" => true}
+             }
+    end
+
+    test "create_key sends a worker scope, from a keyword list or string keys" do
+      c = client(fn _ -> {201, %{"data" => %{"name" => "w", "token" => "t"}}} end)
+
+      assert {:ok, _} =
+               Client.create_key(c, "w", kind: "worker", gard_id: 3, capabilities: ["llm", "tools"])
+
+      assert_received {:request, "POST", "/api/v2/keys", body}
+
+      assert body == %{
+               "name" => "w",
+               "scope" => %{"kind" => "worker", "gard_id" => 3, "capabilities" => ["llm", "tools"]}
+             }
+
+      assert {:ok, _} = Client.create_key(c, "a", %{"kind" => "api", "agents" => "all"})
+      assert_received {:request, "POST", "/api/v2/keys", body}
+      assert body == %{"name" => "a", "scope" => %{"kind" => "api", "agents" => "all"}}
+    end
+
+    test "create_key passes a 422 and a 403 through" do
+      c = client(fn _ -> {422, %{"error" => %{"name" => ["has already been taken"]}}} end)
+      assert {:error, {422, _}} = Client.create_key(c, "ci", %{kind: "api", agents: "all"})
+
+      c = client(fn _ -> {403, %{"error" => "forbidden"}} end)
+      assert {:error, {403, _}} = Client.create_key(c, "ci", %{kind: "api", agents: "all"})
+    end
+
+    test "list_keys unwraps data" do
+      c = client(fn _ -> {200, %{"data" => [%{"name" => "ci"}]}} end)
+      assert {:ok, [%{"name" => "ci"}]} = Client.list_keys(c)
+      assert_received {:request, "GET", "/api/v2/keys", nil}
+
+      c = client(fn _ -> {403, %{"error" => "forbidden"}} end)
+      assert {:error, {403, _}} = Client.list_keys(c)
+    end
+
+    test "delete_key encodes the name and returns :ok" do
+      c = client(fn _ -> {204, nil} end)
+      assert :ok = Client.delete_key(c, "my key/1")
+      assert_received {:request, "DELETE", "/api/v2/keys/my%20key%2F1", nil}
+
+      c = client(fn _ -> {404, %{"error" => "not found"}} end)
+      assert {:error, {404, _}} = Client.delete_key(c, "nope")
+    end
+
+    test "delete_key refuses names that are not one path segment" do
+      c = client(fn _ -> {204, nil} end)
+      assert_raise ArgumentError, fn -> Client.delete_key(c, "..") end
+      assert_raise ArgumentError, fn -> Client.delete_key(c, ".") end
+      assert_raise ArgumentError, fn -> Client.delete_key(c, "") end
+      refute_received {:request, _, _, _}
+    end
+
+    test "list_workers unwraps data and passes a 403 through" do
+      c = client(fn _ -> {200, %{"data" => [%{"worker_id" => "w1"}]}} end)
+      assert {:ok, [%{"worker_id" => "w1"}]} = Client.list_workers(c)
+      assert_received {:request, "GET", "/api/v2/workers", nil}
+
+      c = client(fn _ -> {403, %{"error" => "forbidden"}} end)
+      assert {:error, {403, _}} = Client.list_workers(c)
+    end
+  end
 end
