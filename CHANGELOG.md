@@ -58,6 +58,8 @@ Needs a Norns with these features (norns PRs 118-127).
   `create_hook/4` (the server generates the `token`), `list_hooks/1`,
   `get_hook/2`, `update_hook/3` (`message_path:` and `conversation_key_path:`
   are sent whenever given, even as `nil`) and `delete_hook/2`.
+- `Client.list_events/2`: the latest events, newest first (`event:` and
+  `limit:`).
 - `Client.list_sessions/2` (`limit:`, `archived:`, `subagents:`),
   `get_session/2`, `update_session/3` (`title:` is sent whenever given, even as
   `nil`, which clears it), `delete_session/3` (archives; `force: true` past a

@@ -1128,6 +1128,30 @@ defmodule NornsSdk.ClientApiTest do
       c = client(fn _ -> {422, %{"error" => %{"event" => ["is required"]}}} end)
       assert {:error, {422, %{"error" => _}}} = Client.send_event(c, "Bad Name")
     end
+
+    test "list_events sends no query by default and unwraps data" do
+      c = client(fn _ -> {200, %{"data" => [%{"id" => 1, "event" => "deploy.done"}]}} end)
+      assert {:ok, [%{"id" => 1, "event" => "deploy.done"}]} = Client.list_events(c)
+      assert_received {:request, "GET", "/api/v2/events", nil}
+    end
+
+    test "list_events sends event and limit only when given, encoded" do
+      c = client(fn _ -> {200, %{"data" => []}} end)
+
+      assert {:ok, []} = Client.list_events(c, event: "deploy.done", limit: 5)
+      assert_received {:request, "GET", "/api/v2/events?event=deploy.done&limit=5", nil}
+
+      assert {:ok, []} = Client.list_events(c, limit: 200)
+      assert_received {:request, "GET", "/api/v2/events?limit=200", nil}
+
+      assert {:ok, []} = Client.list_events(c, event: "a b&c")
+      assert_received {:request, "GET", "/api/v2/events?event=a+b%26c", nil}
+    end
+
+    test "list_events returns an error" do
+      c = client(fn _ -> {403, %{"error" => "forbidden"}} end)
+      assert {:error, {403, %{"error" => "forbidden"}}} = Client.list_events(c)
+    end
   end
 
   describe "hooks" do

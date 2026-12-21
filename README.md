@@ -220,6 +220,7 @@ hook["secret"]  # the signing secret appears in this response only: store it now
 :ok = NornsSdk.Client.delete_trigger(client, trigger["id"])
 
 {:ok, %{"fired" => fired, "skipped" => skipped}} = NornsSdk.Client.send_event(client, "deploy.done", payload: %{"env" => "prod"})
+{:ok, events} = NornsSdk.Client.list_events(client, event: "deploy.done", limit: 20)  # newest first, with deliveries
 
 # An inbound webhook: POST to hook["path"] to start a run (that call is not part of this client)
 {:ok, hook} = NornsSdk.Client.create_hook(client, 7, "github", signature_type: "github", signing_secret: "s3cret")
