@@ -532,9 +532,125 @@ defmodule NornsSdk.Client do
     end
   end
 
+  @doc "A run's trace summary, as a map."
+  @spec get_run_summary(t(), String.t() | integer()) :: {:ok, map()} | {:error, term()}
+  def get_run_summary(%__MODULE__{} = client, run_id),
+    do: data(get(client, "/api/v2/runs/#{segment(run_id)}/summary"))
+
+  @doc """
+  Run a finished (failed or completed) run's user message again. Returns the
+  accepted body, `{:ok, %{"status" => "accepted", "run_id" => id}}`, where
+  `run_id` is the new run. Answers `{:error, {409, body}}` when the run is
+  still in progress or the subagent is busy or paused, and
+  `{:error, {422, body}}` when it has no user message.
+  """
+  @spec retry_run(t(), String.t() | integer()) :: {:ok, map()} | {:error, term()}
+  def retry_run(%__MODULE__{} = client, run_id) do
+    case post(client, "/api/v2/runs/#{segment(run_id)}/retry", %{}) do
+      {:ok, body} -> {:ok, body}
+      error -> error
+    end
+  end
+
+  @doc """
+  Fork a run from a step: creates a new run on the parent's history up to that
+  step, in a fresh conversation, optionally with a new user message. A
+  `:system_prompt` or `:model` override creates a variant subagent. Options:
+  `:step` (where to fork), `:message`, `:system_prompt` and `:model`; only
+  those given are sent. Returns the
+  accepted body, `{:ok, %{"run_id" => id, "subagent_id" => id, "data" => run}}`.
+  `{:error, {422, body}}` when the fork is invalid.
+  """
+  @spec fork_run(t(), String.t() | integer(), keyword()) :: {:ok, map()} | {:error, term()}
+  def fork_run(%__MODULE__{} = client, run_id, opts \\ []) do
+    body =
+      %{}
+      |> maybe_put("step", opts[:step])
+      |> maybe_put("message", opts[:message])
+      |> maybe_put("system_prompt", opts[:system_prompt])
+      |> maybe_put("model", opts[:model])
+
+    case post(client, "/api/v2/runs/#{segment(run_id)}/fork", body) do
+      {:ok, resp} -> {:ok, resp}
+      error -> error
+    end
+  end
+
   def get_events(%__MODULE__{} = client, run_id) do
     case get(client, "/api/v2/runs/#{run_id}/events") do
       {:ok, %{"data" => events}} -> {:ok, Enum.map(events, &EventResponse.from_map/1)}
+      error -> error
+    end
+  end
+
+  # --- Subagent lifecycle ---
+
+  @doc """
+  Archive a subagent. Returns `:ok`. Answers `{:error, {409, body}}` when it
+  has an active run; `force: true` archives it anyway.
+  """
+  @spec delete_subagent(t(), String.t() | integer(), keyword()) :: :ok | {:error, term()}
+  def delete_subagent(%__MODULE__{} = client, subagent_id, opts \\ []) do
+    query = if Keyword.get(opts, :force) == true, do: "?force=true", else: ""
+    delete(client, "/api/v2/subagents/#{segment(subagent_id)}" <> query)
+  end
+
+  @doc """
+  Restore an archived subagent. Returns the subagent map. Answers
+  `{:error, {409, body}}` when a live subagent now has its name or its Agent
+  is archived.
+  """
+  @spec restore_subagent(t(), String.t() | integer()) :: {:ok, map()} | {:error, term()}
+  def restore_subagent(%__MODULE__{} = client, subagent_id),
+    do: data(post(client, "/api/v2/subagents/#{segment(subagent_id)}/restore", %{}))
+
+  @doc """
+  A subagent's live state, as a map (`"status"` is `"stopped"` when it isn't
+  running).
+  """
+  @spec get_subagent_status(t(), String.t() | integer()) :: {:ok, map()} | {:error, term()}
+  def get_subagent_status(%__MODULE__{} = client, subagent_id),
+    do: data(get(client, "/api/v2/subagents/#{segment(subagent_id)}/status"))
+
+  @doc """
+  A subagent's runs, as a list of maps. There are no filters or pagination;
+  see `list_runs/2` for those.
+  """
+  @spec list_subagent_runs(t(), String.t() | integer()) :: {:ok, [map()]} | {:error, term()}
+  def list_subagent_runs(%__MODULE__{} = client, subagent_id),
+    do: data(get(client, "/api/v2/subagents/#{segment(subagent_id)}/runs"))
+
+  # --- Tools ---
+
+  @doc """
+  The tools a subagent in this account can call now. Returns the whole body,
+  `{:ok, %{"data" => tools, "meta" => availability}}`: `meta` says how many
+  workers are connected and whether an LLM worker is available, which explains
+  an empty list.
+  """
+  @spec list_tools(t()) :: {:ok, map()} | {:error, term()}
+  def list_tools(%__MODULE__{} = client) do
+    case get(client, "/api/v2/tools") do
+      {:ok, body} -> {:ok, body}
+      error -> error
+    end
+  end
+
+  @doc """
+  Per-tool health (calls, failures, latency, result size) over a window.
+  Options: `:days` (Norns defaults to 7, at most 90) and `:subagent_id`; only
+  those given are sent. Returns the whole body,
+  `{:ok, %{"data" => rows, "meta" => %{"days" => days}}}`.
+  """
+  @spec tools_health(t(), keyword()) :: {:ok, map()} | {:error, term()}
+  def tools_health(%__MODULE__{} = client, opts \\ []) do
+    query =
+      []
+      |> maybe_query(:days, Keyword.get(opts, :days))
+      |> maybe_query(:subagent_id, Keyword.get(opts, :subagent_id))
+
+    case get(client, "/api/v2/tools/health" <> query_string(query)) do
+      {:ok, body} -> {:ok, body}
       error -> error
     end
   end
