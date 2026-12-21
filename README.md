@@ -209,6 +209,24 @@ hook["secret"]  # the signing secret appears in this response only: store it now
 {:ok, %{"stand_ins" => tokens}} = NornsSdk.Client.stand_ins(client, "support", ["stripe"], person: "alice")
 ```
 
+### Triggers, events and hooks
+
+```elixir
+{:ok, trigger} = NornsSdk.Client.create_trigger(client, 7, "weekly", "Send the report", cron: "0 9 * * 5", timezone: "UTC")
+{:ok, _} = NornsSdk.Client.update_trigger(client, trigger["id"], enabled: false)  # only the options given are sent
+{:ok, _} = NornsSdk.Client.update_trigger(client, trigger["id"], post_to: nil)  # nil clears :cron, :event, :conversation_key, :fire_at and :post_to
+{:ok, %{"run_id" => run_id}} = NornsSdk.Client.fire_trigger(client, trigger["id"])  # now, outside the schedule; {:error, {409, _}} when busy
+{:ok, triggers} = NornsSdk.Client.list_triggers(client, subagent_id: 7)
+:ok = NornsSdk.Client.delete_trigger(client, trigger["id"])
+
+{:ok, %{"fired" => fired, "skipped" => skipped}} = NornsSdk.Client.send_event(client, "deploy.done", payload: %{"env" => "prod"})
+
+# An inbound webhook: POST to hook["path"] to start a run (that call is not part of this client)
+{:ok, hook} = NornsSdk.Client.create_hook(client, 7, "github", signature_type: "github", signing_secret: "s3cret")
+hook["token"]  # the server generates it
+:ok = NornsSdk.Client.delete_hook(client, hook["id"])
+```
+
 ## Human-in-the-loop
 
 An agent can call the built-in `ask_human` tool to pause and ask a question.

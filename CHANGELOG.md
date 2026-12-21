@@ -50,6 +50,14 @@ Needs a Norns with these features (norns PRs 118-127).
   `delete_run_webhook/2` and `test_run_webhook/2` (a 502 is the test's result,
   returned as `{:ok, result}`); `stand_ins/4`: short-lived credential
   stand-ins for work outside a run.
+- `Client.create_trigger/5`, `list_triggers/2`, `get_trigger/2`,
+  `update_trigger/3` (`cron:`, `event:`, `conversation_key:`, `fire_at:` and
+  `post_to:` are sent whenever given, even as `nil`, which clears them),
+  `delete_trigger/2` and `fire_trigger/2` (the whole body, not under `data`; a
+  busy agent is `{:error, {409, _}}`); `send_event/3` (the whole body);
+  `create_hook/4` (the server generates the `token`), `list_hooks/1`,
+  `get_hook/2`, `update_hook/3` (`message_path:` and `conversation_key_path:`
+  are sent whenever given, even as `nil`) and `delete_hook/2`.
 
 ### Changed
 - Runs can be `"superseded"`. `wait: true` follows a superseded run to the

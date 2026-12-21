@@ -954,4 +954,290 @@ defmodule NornsSdk.ClientApiTest do
       assert {:error, {404, _}} = Client.test_run_webhook(c, 9)
     end
   end
+
+  describe "triggers" do
+    test "create_trigger sends only the options given" do
+      c = client(fn _ -> {201, %{"data" => %{"id" => 1}}} end)
+      assert {:ok, %{"id" => 1}} = Client.create_trigger(c, 7, "daily", "Do it")
+      assert_received {:request, "POST", "/api/v2/triggers", body}
+      assert body == %{"subagent_id" => 7, "name" => "daily", "message" => "Do it"}
+
+      assert {:ok, _} =
+               Client.create_trigger(c, 7, "daily", "Do it",
+                 kind: "schedule",
+                 cron: "0 9 * * 1",
+                 timezone: "UTC",
+                 enabled: false,
+                 conversation_key: "k",
+                 post_to: %{"connection" => "slack", "chat" => "ops"}
+               )
+
+      assert_received {:request, "POST", "/api/v2/triggers", body}
+
+      assert body == %{
+               "subagent_id" => 7,
+               "name" => "daily",
+               "message" => "Do it",
+               "kind" => "schedule",
+               "cron" => "0 9 * * 1",
+               "timezone" => "UTC",
+               "enabled" => false,
+               "conversation_key" => "k",
+               "post_to" => %{"connection" => "slack", "chat" => "ops"}
+             }
+
+      assert {:ok, _} =
+               Client.create_trigger(c, 7, "e", "m", kind: "event", event: "a.b", event_filter: %{"x" => 1})
+
+      assert_received {:request, "POST", "/api/v2/triggers", body}
+      assert body["event"] == "a.b" and body["event_filter"] == %{"x" => 1}
+
+      assert {:ok, _} = Client.create_trigger(c, 7, "o", "m", kind: "once", fire_at: "2030-01-01T00:00:00Z")
+      assert_received {:request, "POST", "/api/v2/triggers", body}
+      assert body["fire_at"] == "2030-01-01T00:00:00Z"
+    end
+
+    test "create_trigger returns a 422" do
+      c = client(fn _ -> {422, %{"error" => %{"cron" => ["is required"]}}} end)
+      assert {:error, {422, %{"error" => _}}} = Client.create_trigger(c, 7, "daily", "Do it")
+    end
+
+    test "list_triggers sends subagent_id only when given" do
+      c = client(fn _ -> {200, %{"data" => [%{"id" => 1}]}} end)
+      assert {:ok, [%{"id" => 1}]} = Client.list_triggers(c)
+      assert_received {:request, "GET", "/api/v2/triggers", nil}
+
+      assert {:ok, _} = Client.list_triggers(c, subagent_id: 7)
+      assert_received {:request, "GET", "/api/v2/triggers?subagent_id=7", nil}
+    end
+
+    test "get_trigger encodes the id and returns a 404" do
+      c = client(fn _ -> {200, %{"data" => %{"id" => 3}}} end)
+      assert {:ok, %{"id" => 3}} = Client.get_trigger(c, 3)
+      assert_received {:request, "GET", "/api/v2/triggers/3", nil}
+
+      assert {:ok, _} = Client.get_trigger(c, "a b%")
+      assert_received {:request, "GET", "/api/v2/triggers/a%20b%25", nil}
+
+      c = client(fn _ -> {404, %{"error" => "not found"}} end)
+      assert {:error, {404, _}} = Client.get_trigger(c, 9)
+    end
+
+    test "update_trigger sends only the options given" do
+      c = client(fn _ -> {200, %{"data" => %{"id" => 3}}} end)
+      assert {:ok, %{"id" => 3}} = Client.update_trigger(c, 3)
+      assert_received {:request, "PATCH", "/api/v2/triggers/3", body}
+      assert body == %{}
+
+      assert {:ok, _} = Client.update_trigger(c, "a b", enabled: false, name: nil, message: "hi")
+      assert_received {:request, "PATCH", "/api/v2/triggers/a%20b", body}
+      assert body == %{"enabled" => false, "message" => "hi"}
+
+      assert {:ok, _} =
+               Client.update_trigger(c, 3,
+                 kind: "event",
+                 timezone: "UTC",
+                 event_filter: %{"a" => 1},
+                 event: "x.y",
+                 cron: "* * * * *",
+                 conversation_key: "k",
+                 fire_at: "2030-01-01T00:00:00Z",
+                 post_to: %{"connection" => 1, "chat" => 2}
+               )
+
+      assert_received {:request, "PATCH", "/api/v2/triggers/3", body}
+      assert map_size(body) == 8
+      assert body["event"] == "x.y" and body["post_to"] == %{"connection" => 1, "chat" => 2}
+    end
+
+    test "update_trigger sends null for a clearable key given as nil, and omits it otherwise" do
+      c = client(fn _ -> {200, %{"data" => %{"id" => 3}}} end)
+
+      assert {:ok, _} =
+               Client.update_trigger(c, 3,
+                 cron: nil,
+                 event: nil,
+                 conversation_key: nil,
+                 fire_at: nil,
+                 post_to: nil
+               )
+
+      assert_received {:request, "PATCH", "/api/v2/triggers/3", body}
+
+      assert body == %{
+               "cron" => nil,
+               "event" => nil,
+               "conversation_key" => nil,
+               "fire_at" => nil,
+               "post_to" => nil
+             }
+
+      assert {:ok, _} = Client.update_trigger(c, 3, post_to: nil)
+      assert_received {:request, "PATCH", "/api/v2/triggers/3", body}
+      assert body == %{"post_to" => nil}
+      refute Map.has_key?(body, "cron")
+    end
+
+    test "update_trigger returns a 422" do
+      c = client(fn _ -> {422, %{"error" => %{"cron" => ["is required"]}}} end)
+      assert {:error, {422, _}} = Client.update_trigger(c, 3, kind: "schedule")
+    end
+
+    test "delete_trigger returns :ok or the error" do
+      c = client(fn _ -> {204, nil} end)
+      assert :ok = Client.delete_trigger(c, "a b")
+      assert_received {:request, "DELETE", "/api/v2/triggers/a%20b", nil}
+
+      c = client(fn _ -> {404, %{"error" => "not found"}} end)
+      assert {:error, {404, _}} = Client.delete_trigger(c, 9)
+    end
+
+    test "fire_trigger returns the whole unwrapped body" do
+      c = client(fn _ -> {202, %{"status" => "accepted", "run_id" => 42}} end)
+      assert {:ok, %{"status" => "accepted", "run_id" => 42}} = Client.fire_trigger(c, 3)
+      assert_received {:request, "POST", "/api/v2/triggers/3/fire", %{}}
+
+      assert {:ok, _} = Client.fire_trigger(c, "a b")
+      assert_received {:request, "POST", "/api/v2/triggers/a%20b/fire", %{}}
+    end
+
+    test "fire_trigger returns a 409 when busy and a 404" do
+      c = client(fn _ -> {409, %{"error" => "agent is busy"}} end)
+      assert {:error, {409, %{"error" => "agent is busy"}}} = Client.fire_trigger(c, 3)
+
+      c = client(fn _ -> {404, %{"error" => "not found"}} end)
+      assert {:error, {404, _}} = Client.fire_trigger(c, 9)
+    end
+  end
+
+  describe "events" do
+    test "send_event sends the payload only when given and returns the plain body" do
+      answer = %{"status" => "accepted", "event" => "deploy.done", "fired" => [1], "skipped" => []}
+      c = client(fn _ -> {202, answer} end)
+
+      assert {:ok, ^answer} = Client.send_event(c, "deploy.done")
+      assert_received {:request, "POST", "/api/v2/events", body}
+      assert body == %{"event" => "deploy.done"}
+
+      assert {:ok, ^answer} = Client.send_event(c, "deploy.done", payload: %{"env" => "prod"})
+      assert_received {:request, "POST", "/api/v2/events", body}
+      assert body == %{"event" => "deploy.done", "payload" => %{"env" => "prod"}}
+    end
+
+    test "send_event returns a 422" do
+      c = client(fn _ -> {422, %{"error" => %{"event" => ["is required"]}}} end)
+      assert {:error, {422, %{"error" => _}}} = Client.send_event(c, "Bad Name")
+    end
+  end
+
+  describe "hooks" do
+    test "create_hook sends only the options given, never a token" do
+      hook = %{"id" => 1, "token" => "tok", "path" => "/hooks/tok"}
+      c = client(fn _ -> {201, %{"data" => hook}} end)
+
+      assert {:ok, %{"token" => "tok", "path" => "/hooks/tok"}} = Client.create_hook(c, 7, "gh")
+      assert_received {:request, "POST", "/api/v2/hooks", body}
+      assert body == %{"subagent_id" => 7, "name" => "gh"}
+      refute Map.has_key?(body, "token")
+
+      assert {:ok, _} =
+               Client.create_hook(c, 7, "gh",
+                 message_path: "a.b",
+                 conversation_key_path: "c",
+                 signature_type: "github",
+                 signing_secret: "s3",
+                 enabled: false
+               )
+
+      assert_received {:request, "POST", "/api/v2/hooks", body}
+
+      assert body == %{
+               "subagent_id" => 7,
+               "name" => "gh",
+               "message_path" => "a.b",
+               "conversation_key_path" => "c",
+               "signature_type" => "github",
+               "signing_secret" => "s3",
+               "enabled" => false
+             }
+    end
+
+    test "create_hook returns a 422" do
+      c = client(fn _ -> {422, %{"error" => %{"signing_secret" => ["is required"]}}} end)
+      assert {:error, {422, _}} = Client.create_hook(c, 7, "gh", signature_type: "stripe")
+    end
+
+    test "list_hooks" do
+      c = client(fn _ -> {200, %{"data" => [%{"id" => 1}]}} end)
+      assert {:ok, [%{"id" => 1}]} = Client.list_hooks(c)
+      assert_received {:request, "GET", "/api/v2/hooks", nil}
+    end
+
+    test "get_hook encodes the id and returns a 404" do
+      c = client(fn _ -> {200, %{"data" => %{"id" => 3, "token" => "t"}}} end)
+      assert {:ok, %{"token" => "t"}} = Client.get_hook(c, 3)
+      assert_received {:request, "GET", "/api/v2/hooks/3", nil}
+
+      assert {:ok, _} = Client.get_hook(c, "a b%")
+      assert_received {:request, "GET", "/api/v2/hooks/a%20b%25", nil}
+
+      c = client(fn _ -> {404, %{"error" => "not found"}} end)
+      assert {:error, {404, _}} = Client.get_hook(c, 9)
+    end
+
+    test "update_hook sends only the options given" do
+      c = client(fn _ -> {200, %{"data" => %{"id" => 3}}} end)
+      assert {:ok, %{"id" => 3}} = Client.update_hook(c, 3)
+      assert_received {:request, "PATCH", "/api/v2/hooks/3", body}
+      assert body == %{}
+
+      assert {:ok, _} = Client.update_hook(c, "a b", enabled: false, name: nil)
+      assert_received {:request, "PATCH", "/api/v2/hooks/a%20b", body}
+      assert body == %{"enabled" => false}
+
+      assert {:ok, _} =
+               Client.update_hook(c, 3,
+                 name: "n",
+                 message_path: "m",
+                 conversation_key_path: "k",
+                 signature_type: "slack",
+                 signing_secret: "s"
+               )
+
+      assert_received {:request, "PATCH", "/api/v2/hooks/3", body}
+
+      assert body == %{
+               "name" => "n",
+               "message_path" => "m",
+               "conversation_key_path" => "k",
+               "signature_type" => "slack",
+               "signing_secret" => "s"
+             }
+    end
+
+    test "update_hook sends null for a clearable key given as nil, and omits it otherwise" do
+      c = client(fn _ -> {200, %{"data" => %{"id" => 3}}} end)
+      assert {:ok, _} = Client.update_hook(c, 3, message_path: nil, conversation_key_path: nil)
+      assert_received {:request, "PATCH", "/api/v2/hooks/3", body}
+      assert body == %{"message_path" => nil, "conversation_key_path" => nil}
+
+      assert {:ok, _} = Client.update_hook(c, 3, message_path: nil)
+      assert_received {:request, "PATCH", "/api/v2/hooks/3", body}
+      assert body == %{"message_path" => nil}
+    end
+
+    test "update_hook returns a 422" do
+      c = client(fn _ -> {422, %{"error" => %{"signing_secret" => ["is required"]}}} end)
+      assert {:error, {422, _}} = Client.update_hook(c, 3, signature_type: "github")
+    end
+
+    test "delete_hook returns :ok or the error" do
+      c = client(fn _ -> {204, nil} end)
+      assert :ok = Client.delete_hook(c, "a b")
+      assert_received {:request, "DELETE", "/api/v2/hooks/a%20b", nil}
+
+      c = client(fn _ -> {404, %{"error" => "not found"}} end)
+      assert {:error, {404, _}} = Client.delete_hook(c, 9)
+    end
+  end
 end
