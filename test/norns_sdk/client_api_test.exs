@@ -477,4 +477,148 @@ defmodule NornsSdk.ClientApiTest do
       assert_received {:request, "GET", "/api/v2/tools/health?subagent_id=4", nil}
     end
   end
+
+  describe "connectors and connections" do
+    test "list_connectors" do
+      c = client(fn _ -> {200, %{"data" => [%{"name" => "slack"}]}} end)
+      assert {:ok, [%{"name" => "slack"}]} = Client.list_connectors(c)
+      assert_received {:request, "GET", "/api/v2/connectors", nil}
+    end
+
+    test "create_connection with only the required args sends just those" do
+      c = client(fn _ -> {201, %{"data" => %{"id" => 1}}} end)
+      assert {:ok, %{"id" => 1}} = Client.create_connection(c, "ops", "slack")
+      assert_received {:request, "POST", "/api/v2/connections", body}
+      assert body == %{"name" => "ops", "connector" => "slack"}
+    end
+
+    test "create_connection sends the options given" do
+      c = client(fn _ -> {201, %{"data" => %{"id" => 1}}} end)
+
+      assert {:ok, _} =
+               Client.create_connection(c, "ops", "slack",
+                 config: %{"a" => 1},
+                 enabled: false,
+                 hosted: true,
+                 secrets: %{"token" => "x"},
+                 agent: "pls"
+               )
+
+      assert_received {:request, "POST", "/api/v2/connections", body}
+
+      assert body == %{
+               "name" => "ops",
+               "connector" => "slack",
+               "config" => %{"a" => 1},
+               "enabled" => false,
+               "hosted" => true,
+               "secrets" => %{"token" => "x"},
+               "agent" => "pls"
+             }
+    end
+
+    test "list_connections" do
+      c = client(fn _ -> {200, %{"data" => [%{"id" => 1}]}} end)
+      assert {:ok, [%{"id" => 1}]} = Client.list_connections(c)
+      assert_received {:request, "GET", "/api/v2/connections", nil}
+    end
+
+    test "get_connection" do
+      c = client(fn _ -> {200, %{"data" => %{"id" => 5, "bindings" => []}}} end)
+      assert {:ok, %{"id" => 5}} = Client.get_connection(c, 5)
+      assert_received {:request, "GET", "/api/v2/connections/5", nil}
+    end
+
+    test "update_connection without :agent sends no agent key" do
+      c = client(fn _ -> {200, %{"data" => %{"id" => 5}}} end)
+      assert {:ok, _} = Client.update_connection(c, 5, enabled: false, name: "new")
+      assert_received {:request, "PATCH", "/api/v2/connections/5", body}
+      assert body == %{"enabled" => false, "name" => "new"}
+      refute Map.has_key?(body, "agent")
+    end
+
+    test "update_connection with agent: nil sends agent null" do
+      c = client(fn _ -> {200, %{"data" => %{"id" => 5}}} end)
+      assert {:ok, _} = Client.update_connection(c, 5, agent: nil)
+      assert_received {:request, "PATCH", "/api/v2/connections/5", body}
+      assert body == %{"agent" => nil}
+    end
+
+    test "update_connection with an agent and the other options" do
+      c = client(fn _ -> {200, %{"data" => %{"id" => 5}}} end)
+
+      assert {:ok, _} =
+               Client.update_connection(c, "5",
+                 agent: "pls",
+                 config: %{"k" => "v"},
+                 hosted: false,
+                 secrets: %{"token" => "y"}
+               )
+
+      assert_received {:request, "PATCH", "/api/v2/connections/5", body}
+
+      assert body == %{
+               "agent" => "pls",
+               "config" => %{"k" => "v"},
+               "hosted" => false,
+               "secrets" => %{"token" => "y"}
+             }
+    end
+
+    test "delete_connection returns :ok" do
+      c = client(fn _ -> {204, nil} end)
+      assert :ok = Client.delete_connection(c, 5)
+      assert_received {:request, "DELETE", "/api/v2/connections/5", nil}
+    end
+
+    test "list_connection_messages without and with :limit" do
+      c = client(fn _ -> {200, %{"data" => [%{"id" => 1}]}} end)
+      assert {:ok, [%{"id" => 1}]} = Client.list_connection_messages(c, 5)
+      assert_received {:request, "GET", "/api/v2/connections/5/messages", nil}
+
+      assert {:ok, _} = Client.list_connection_messages(c, 5, limit: 200)
+      assert_received {:request, "GET", "/api/v2/connections/5/messages?limit=200", nil}
+    end
+
+    test "create_connection_route with only the subagent" do
+      c = client(fn _ -> {201, %{"data" => %{"id" => 9}}} end)
+      assert {:ok, %{"id" => 9}} = Client.create_connection_route(c, 5, "support")
+      assert_received {:request, "POST", "/api/v2/connections/5/routes", body}
+      assert body == %{"subagent" => "support"}
+    end
+
+    test "create_connection_route sends agent, match and conversation when given" do
+      c = client(fn _ -> {201, %{"data" => %{"id" => 9}}} end)
+      match = %{"dm" => true, "chats" => ["C1"]}
+
+      assert {:ok, _} =
+               Client.create_connection_route(c, 5, "support",
+                 agent: "pls",
+                 match: match,
+                 conversation: "thread"
+               )
+
+      assert_received {:request, "POST", "/api/v2/connections/5/routes", body}
+
+      assert body == %{
+               "subagent" => "support",
+               "agent" => "pls",
+               "match" => match,
+               "conversation" => "thread"
+             }
+    end
+
+    test "create_connection_route 422 for a bad subagent" do
+      c = client(fn _ -> {422, %{"error" => %{"subagent" => ["is not a live subagent"]}}} end)
+
+      assert {:error, {422, %{"error" => %{"subagent" => _}}}} =
+               Client.create_connection_route(c, 5, "nope")
+    end
+
+    test "delete_connection_route returns :ok" do
+      c = client(fn _ -> {204, nil} end)
+      assert :ok = Client.delete_connection_route(c, 5, 9)
+      assert_received {:request, "DELETE", "/api/v2/connections/5/routes/9", nil}
+    end
+  end
 end

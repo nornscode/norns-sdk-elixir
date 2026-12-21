@@ -165,6 +165,19 @@ NornsSdk.Client.list_goal_entries(client, "pls", goal["id"], kind: "note", limit
 NornsSdk.Client.decide_milestone(client, "pls", goal["id"], 5, true, note: "Looks good")
 ```
 
+### Connectors and connections
+
+```elixir
+{:ok, connectors} = NornsSdk.Client.list_connectors(client)
+{:ok, conn} = NornsSdk.Client.create_connection(client, "ops", "slack", secrets: %{"bot_token" => "xoxb-..."})
+{:ok, _} = NornsSdk.Client.update_connection(client, conn["id"], enabled: false)
+{:ok, _} = NornsSdk.Client.update_connection(client, conn["id"], agent: nil)  # any agent may use it; leave :agent out to keep it
+{:ok, route} = NornsSdk.Client.create_connection_route(client, conn["id"], "support", match: %{"dm" => true}, conversation: "thread")
+{:ok, messages} = NornsSdk.Client.list_connection_messages(client, conn["id"], limit: 20)
+:ok = NornsSdk.Client.delete_connection_route(client, conn["id"], route["id"])
+:ok = NornsSdk.Client.delete_connection(client, conn["id"])
+```
+
 ## Human-in-the-loop
 
 An agent can call the built-in `ask_human` tool to pause and ask a question.

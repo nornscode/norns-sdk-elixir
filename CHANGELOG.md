@@ -34,6 +34,11 @@ Needs a Norns with these features (norns PRs 118-127).
   and `list_subagent_runs/2`; `get_run_summary/2`, `retry_run/2` and
   `fork_run/3`; `list_tools/1` and `tools_health/2` (these last three return
   the whole body, `meta` included).
+- `Client.list_connectors/1`; `list_connections/1`, `create_connection/4`,
+  `get_connection/2`, `update_connection/3` (`agent:` is sent whenever given,
+  even as `nil`, which opens the connection to any agent) and
+  `delete_connection/2`; `list_connection_messages/3`;
+  `create_connection_route/4` and `delete_connection_route/3`.
 
 ### Changed
 - Runs can be `"superseded"`. `wait: true` follows a superseded run to the

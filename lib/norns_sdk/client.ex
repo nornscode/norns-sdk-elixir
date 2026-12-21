@@ -655,6 +655,112 @@ defmodule NornsSdk.Client do
     end
   end
 
+  # --- Connectors ---
+
+  @doc "The connector kinds a connection can be made from."
+  @spec list_connectors(t()) :: {:ok, [map()]} | {:error, term()}
+  def list_connectors(%__MODULE__{} = client),
+    do: data(get(client, "/api/v2/connectors"))
+
+  # --- Connections ---
+
+  @doc """
+  Create a connection and return it. Options: `:config`, `:enabled`,
+  `:hosted`, `:secrets` and `:agent`; only those given are sent and the server
+  validates them. `:secrets` maps lowercase names to strings and is
+  write-only: it is never returned. `:agent` is an agent id or slug; a key
+  over all agents may leave it out, and any agent may then use the
+  connection.
+  """
+  @spec create_connection(t(), String.t(), String.t(), keyword()) ::
+          {:ok, map()} | {:error, term()}
+  def create_connection(%__MODULE__{} = client, name, connector, opts \\ []) do
+    body =
+      Enum.reduce(
+        ~w(config enabled hosted secrets agent)a,
+        %{"name" => name, "connector" => connector},
+        fn key, acc -> maybe_put(acc, Atom.to_string(key), Keyword.get(opts, key)) end
+      )
+
+    data(post(client, "/api/v2/connections", body))
+  end
+
+  @doc "The connections this key can see. The server takes no filters."
+  @spec list_connections(t()) :: {:ok, [map()]} | {:error, term()}
+  def list_connections(%__MODULE__{} = client),
+    do: data(get(client, "/api/v2/connections"))
+
+  @doc "One connection, with its `\"bindings\"`."
+  @spec get_connection(t(), integer() | String.t()) :: {:ok, map()} | {:error, term()}
+  def get_connection(%__MODULE__{} = client, id),
+    do: data(get(client, "/api/v2/connections/#{segment(id)}"))
+
+  @doc """
+  Change a connection and return it. Options: `:name`, `:config`, `:enabled`,
+  `:hosted`, `:secrets` and `:agent`; only those given are sent, so
+  `enabled: false` disables it.
+
+  `:agent` decides who may use the connection, so leaving it out is not the
+  same as passing `nil`: the server changes the agent whenever the key is
+  present. Pass an agent id or slug to restrict the connection to that agent;
+  pass `nil` or `""` to open it to any agent (allowed only for a key over all
+  agents).
+  """
+  @spec update_connection(t(), integer() | String.t(), keyword()) ::
+          {:ok, map()} | {:error, term()}
+  def update_connection(%__MODULE__{} = client, id, opts \\ []) do
+    body =
+      Enum.reduce(~w(name config enabled hosted secrets)a, %{}, fn key, acc ->
+        maybe_put(acc, Atom.to_string(key), Keyword.get(opts, key))
+      end)
+
+    body = if Keyword.has_key?(opts, :agent), do: Map.put(body, "agent", opts[:agent]), else: body
+
+    data(patch(client, "/api/v2/connections/#{segment(id)}", body))
+  end
+
+  @doc "Delete a connection. Returns `:ok`."
+  @spec delete_connection(t(), integer() | String.t()) :: :ok | {:error, term()}
+  def delete_connection(%__MODULE__{} = client, id),
+    do: delete(client, "/api/v2/connections/#{segment(id)}")
+
+  @doc """
+  Recent messages through a connection. Option: `:limit`, sent only when
+  given; the server defaults to 50 and clamps it to 1..200.
+  """
+  @spec list_connection_messages(t(), integer() | String.t(), keyword()) ::
+          {:ok, [map()]} | {:error, term()}
+  def list_connection_messages(%__MODULE__{} = client, id, opts \\ []) do
+    query = maybe_query([], :limit, Keyword.get(opts, :limit))
+    data(get(client, "/api/v2/connections/#{segment(id)}/messages" <> query_string(query)))
+  end
+
+  @doc """
+  Route a connection's messages to a subagent and return the route.
+  `subagent` is the subagent's name. Options: `:agent` (its agent's id or
+  slug), `:match` (a map with `"dm"`, `"mention"`, `"chats"` and `"senders"`)
+  and `:conversation` (`"thread"`, `"chat"` or `"sender"`); only those given
+  are sent and the server validates them. Answers `{:error, {404, body}}` for
+  no such connection and `{:error, {422, body}}` for a bad subagent or other
+  invalid field.
+  """
+  @spec create_connection_route(t(), integer() | String.t(), String.t(), keyword()) ::
+          {:ok, map()} | {:error, term()}
+  def create_connection_route(%__MODULE__{} = client, id, subagent, opts \\ []) do
+    body =
+      Enum.reduce(~w(agent match conversation)a, %{"subagent" => subagent}, fn key, acc ->
+        maybe_put(acc, Atom.to_string(key), Keyword.get(opts, key))
+      end)
+
+    data(post(client, "/api/v2/connections/#{segment(id)}/routes", body))
+  end
+
+  @doc "Delete a route from a connection. Returns `:ok`."
+  @spec delete_connection_route(t(), integer() | String.t(), integer() | String.t()) ::
+          :ok | {:error, term()}
+  def delete_connection_route(%__MODULE__{} = client, id, route_id),
+    do: delete(client, "/api/v2/connections/#{segment(id)}/routes/#{segment(route_id)}")
+
   # --- Conversations ---
 
   def list_conversations(%__MODULE__{} = client, agent) do
