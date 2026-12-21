@@ -50,6 +50,8 @@ Needs a Norns with these features (norns PRs 118-127).
 - Runs can be `"superseded"`. `wait: true` follows a superseded run to the
   run that answers; `MessageResult.superseded?/1` is an interrupted run
   nothing will answer. Streams end on `"superseded"`.
+- Internal: write goal-entries, decide-milestone and message request paths
+  as single literals; no behaviour change.
 
 ## [0.4.0] - 2026-10-16
 
