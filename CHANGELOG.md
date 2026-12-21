@@ -64,6 +64,11 @@ Needs a Norns with these features (norns PRs 118-127).
   409 for an active run) and `restore_session/2`; `create_key/3` (the `token`
   is in this response only), `list_keys/1`, `delete_key/2` (by name) and
   `list_workers/1`.
+- `Client.create_serverless_worker/4` (the signing `secret` is returned only
+  here), `list_serverless_workers/1`, `get_serverless_worker/2`,
+  `update_serverless_worker/3`, `delete_serverless_worker/2` (all by the
+  numeric `id`) and `wake_serverless_worker/2` (a 202 only means the wake was
+  queued).
 
 ### Changed
 - Runs can be `"superseded"`. `wait: true` follows a superseded run to the

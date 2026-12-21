@@ -243,6 +243,14 @@ key["token"]  # in this response only: store it now
 {:ok, keys} = NornsSdk.Client.list_keys(client)  # never includes tokens
 :ok = NornsSdk.Client.delete_key(client, "ci")  # by name
 {:ok, workers} = NornsSdk.Client.list_workers(client)  # the connected ones
+
+# Serverless workers: declared once, woken by Norns at wake_url. By numeric id.
+{:ok, sw} = NornsSdk.Client.create_serverless_worker(client, "edge", "https://example.com/wake", capabilities: ["tools"])
+sw["secret"]  # in this response only: store it now
+{:ok, _} = NornsSdk.Client.update_serverless_worker(client, sw["id"], enabled: false)
+{:ok, _} = NornsSdk.Client.list_serverless_workers(client)  # with "awake", never the secret
+{:ok, _} = NornsSdk.Client.wake_serverless_worker(client, sw["id"])  # 202: queued, not yet up
+:ok = NornsSdk.Client.delete_serverless_worker(client, sw["id"])
 ```
 
 ## Human-in-the-loop

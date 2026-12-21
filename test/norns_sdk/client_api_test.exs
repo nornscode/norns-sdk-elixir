@@ -1404,4 +1404,117 @@ defmodule NornsSdk.ClientApiTest do
       assert {:error, {403, _}} = Client.list_workers(c)
     end
   end
+
+  describe "serverless workers" do
+    test "create_serverless_worker sends only the options given and returns the secret" do
+      sw = %{"id" => 4, "worker_id" => "w1", "secret" => "shh"}
+      c = client(fn _ -> {201, %{"data" => sw}} end)
+
+      assert {:ok, %{"secret" => "shh"}} =
+               Client.create_serverless_worker(c, "w1", "https://x.test/wake")
+
+      assert_received {:request, "POST", "/api/v2/serverless_workers", body}
+      assert body == %{"worker_id" => "w1", "wake_url" => "https://x.test/wake"}
+
+      tools = [%{"name" => "t", "description" => "d", "input_schema" => %{}}]
+
+      assert {:ok, _} =
+               Client.create_serverless_worker(c, "w1", "https://x.test/wake",
+                 tools: tools,
+                 capabilities: ["llm", "tools"],
+                 enabled: false,
+                 agents: "all"
+               )
+
+      assert_received {:request, "POST", "/api/v2/serverless_workers", body}
+
+      assert body == %{
+               "worker_id" => "w1",
+               "wake_url" => "https://x.test/wake",
+               "tools" => tools,
+               "capabilities" => ["llm", "tools"],
+               "enabled" => false,
+               "agents" => "all"
+             }
+
+      refute Map.has_key?(body, "secret")
+    end
+
+    test "create_serverless_worker returns a 422 and a 403" do
+      c = client(fn _ -> {422, %{"error" => %{"worker_id" => ["has already been taken"]}}} end)
+      assert {:error, {422, _}} = Client.create_serverless_worker(c, "w1", "https://x.test/w")
+
+      c = client(fn _ -> {403, %{"error" => "forbidden"}} end)
+      assert {:error, {403, _}} = Client.create_serverless_worker(c, "w1", "https://x.test/w")
+    end
+
+    test "list_serverless_workers unwraps data" do
+      c = client(fn _ -> {200, %{"data" => [%{"id" => 4, "awake" => false}]}} end)
+      assert {:ok, [%{"id" => 4, "awake" => false}]} = Client.list_serverless_workers(c)
+      assert_received {:request, "GET", "/api/v2/serverless_workers", nil}
+    end
+
+    test "get_serverless_worker unwraps data and passes a 404 through" do
+      c = client(fn _ -> {200, %{"data" => %{"id" => 4}}} end)
+      assert {:ok, %{"id" => 4}} = Client.get_serverless_worker(c, 4)
+      assert_received {:request, "GET", "/api/v2/serverless_workers/4", nil}
+
+      c = client(fn _ -> {404, %{"error" => "not found"}} end)
+      assert {:error, {404, _}} = Client.get_serverless_worker(c, 99)
+    end
+
+    test "update_serverless_worker sends only the options given" do
+      c = client(fn _ -> {200, %{"data" => %{"id" => 4, "enabled" => false}}} end)
+
+      assert {:ok, %{"enabled" => false}} = Client.update_serverless_worker(c, 4, enabled: false)
+      assert_received {:request, "PATCH", "/api/v2/serverless_workers/4", body}
+      assert body == %{"enabled" => false}
+
+      assert {:ok, _} =
+               Client.update_serverless_worker(c, "4",
+                 worker_id: "w2",
+                 wake_url: "https://y.test/wake",
+                 tools: [],
+                 capabilities: ["llm"],
+                 agents: ["pls"]
+               )
+
+      assert_received {:request, "PATCH", "/api/v2/serverless_workers/4", body}
+
+      assert body == %{
+               "worker_id" => "w2",
+               "wake_url" => "https://y.test/wake",
+               "tools" => [],
+               "capabilities" => ["llm"],
+               "agents" => ["pls"]
+             }
+
+      assert {:ok, _} = Client.update_serverless_worker(c, 4, wake_url: nil)
+      assert_received {:request, "PATCH", "/api/v2/serverless_workers/4", %{}}
+    end
+
+    test "update_serverless_worker returns a 422" do
+      c = client(fn _ -> {422, %{"error" => %{"capabilities" => ["should have at least 1"]}}} end)
+      assert {:error, {422, _}} = Client.update_serverless_worker(c, 4, capabilities: [])
+    end
+
+    test "delete_serverless_worker returns :ok" do
+      c = client(fn _ -> {204, nil} end)
+      assert :ok = Client.delete_serverless_worker(c, 4)
+      assert_received {:request, "DELETE", "/api/v2/serverless_workers/4", nil}
+    end
+
+    test "wake_serverless_worker unwraps data" do
+      c = client(fn _ -> {202, %{"data" => %{"worker_id" => "w1", "status" => "waking"}}} end)
+
+      assert {:ok, %{"worker_id" => "w1", "status" => "waking"}} =
+               Client.wake_serverless_worker(c, 4)
+
+      assert_received {:request, "POST", "/api/v2/serverless_workers/4/wake", body}
+      assert body == %{}
+
+      c = client(fn _ -> {404, %{"error" => "not found"}} end)
+      assert {:error, {404, _}} = Client.wake_serverless_worker(c, 99)
+    end
+  end
 end
