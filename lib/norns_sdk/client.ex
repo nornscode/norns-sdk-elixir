@@ -1143,6 +1143,22 @@ defmodule NornsSdk.Client do
     end
   end
 
+  @doc """
+  The latest events in the key's scope, newest first, with their deliveries.
+  Options: `:event`, an event name to filter by, and `:limit` (clamped to
+  1..200 by the server, 50 when omitted); each is sent only when given. There
+  is no pagination.
+  """
+  @spec list_events(t(), keyword()) :: {:ok, [map()]} | {:error, term()}
+  def list_events(%__MODULE__{} = client, opts \\ []) do
+    query =
+      []
+      |> maybe_query(:event, Keyword.get(opts, :event))
+      |> maybe_query(:limit, Keyword.get(opts, :limit))
+
+    data(get(client, "/api/v2/events" <> query_string(query)))
+  end
+
   # --- Hooks ---
   # An inbound webhook: an outside service POSTs to the hook's URL and the
   # server starts a run. Sending to that URL is not part of this client.
