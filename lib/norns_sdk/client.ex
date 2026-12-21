@@ -338,8 +338,13 @@ defmodule NornsSdk.Client do
       |> maybe_query(:limit, Keyword.get(opts, :limit))
       |> maybe_query(:before_id, Keyword.get(opts, :before_id))
 
-    path = "/api/v2/agents/#{segment(agent)}/goals/#{segment(goal_id)}/entries"
-    data(get(client, path <> query_string(query)))
+    data(
+      get(
+        client,
+        "/api/v2/agents/#{segment(agent)}/goals/#{segment(goal_id)}/entries" <>
+          query_string(query)
+      )
+    )
   end
 
   @doc """
@@ -358,11 +363,13 @@ defmodule NornsSdk.Client do
       when is_boolean(approve) do
     body = maybe_put(%{"approve" => approve}, "note", Keyword.get(opts, :note))
 
-    path =
-      "/api/v2/agents/#{segment(agent)}/goals/#{segment(goal_id)}" <>
-        "/milestones/#{segment(milestone_id)}/decide"
-
-    data(post(client, path, body))
+    data(
+      post(
+        client,
+        "/api/v2/agents/#{segment(agent)}/goals/#{segment(goal_id)}/milestones/#{segment(milestone_id)}/decide",
+        body
+      )
+    )
   end
 
   defp query_string([]), do: ""
@@ -460,14 +467,13 @@ defmodule NornsSdk.Client do
   defp maybe_string(value), do: to_string(value)
 
   defp post_message(client, agent_id, content, opts) do
-    path = "/api/v2/subagents/#{agent_id}/messages"
     body = message_body(content, opts)
 
-    case post(client, path, body) do
+    case post(client, "/api/v2/subagents/#{agent_id}/messages", body) do
       # The origin run is in another Agent: send without it.
       {:error, {422, %{"error" => %{"origin_run_id" => _}}}}
       when is_map_key(body, "origin_run_id") ->
-        post(client, path, Map.delete(body, "origin_run_id"))
+        post(client, "/api/v2/subagents/#{agent_id}/messages", Map.delete(body, "origin_run_id"))
 
       result ->
         result
