@@ -621,4 +621,229 @@ defmodule NornsSdk.ClientApiTest do
       assert_received {:request, "DELETE", "/api/v2/connections/5/routes/9", nil}
     end
   end
+
+  describe "OAuth providers, grants and credentials" do
+    test "create_oauth_provider with no options sends an empty body" do
+      c = client(fn _ -> {201, %{"data" => %{"id" => 1}}} end)
+      assert {:ok, %{"id" => 1}} = Client.create_oauth_provider(c)
+      assert_received {:request, "POST", "/api/v2/oauth/providers", body}
+      assert body == %{}
+    end
+
+    test "create_oauth_provider sends the options given, secret included" do
+      c = client(fn _ -> {201, %{"data" => %{"id" => 1, "client_secret_set" => true}}} end)
+
+      assert {:ok, %{"client_secret_set" => true}} =
+               Client.create_oauth_provider(c,
+                 name: "gh",
+                 preset: "github",
+                 authorize_url: "https://a.test/auth",
+                 token_url: "https://a.test/token",
+                 userinfo_url: "https://a.test/me",
+                 client_id: "cid",
+                 client_secret: "s3",
+                 scopes: ["repo"],
+                 auth_params: %{"prompt" => "consent"},
+                 agent: "pls"
+               )
+
+      assert_received {:request, "POST", "/api/v2/oauth/providers", body}
+
+      assert body == %{
+               "name" => "gh",
+               "preset" => "github",
+               "authorize_url" => "https://a.test/auth",
+               "token_url" => "https://a.test/token",
+               "userinfo_url" => "https://a.test/me",
+               "client_id" => "cid",
+               "client_secret" => "s3",
+               "scopes" => ["repo"],
+               "auth_params" => %{"prompt" => "consent"},
+               "agent" => "pls"
+             }
+    end
+
+    test "create_oauth_provider leaves out nil options and returns a 422" do
+      c = client(fn _ -> {422, %{"error" => %{"preset" => ["is invalid"]}}} end)
+
+      assert {:error, {422, %{"error" => %{"preset" => _}}}} =
+               Client.create_oauth_provider(c, preset: "nope", agent: nil)
+
+      assert_received {:request, "POST", "/api/v2/oauth/providers", body}
+      assert body == %{"preset" => "nope"}
+    end
+
+    test "list_oauth_providers" do
+      c = client(fn _ -> {200, %{"data" => [%{"id" => 1}]}} end)
+      assert {:ok, [%{"id" => 1}]} = Client.list_oauth_providers(c)
+      assert_received {:request, "GET", "/api/v2/oauth/providers", nil}
+    end
+
+    test "get_oauth_provider encodes the id and returns a 404" do
+      c = client(fn _ -> {404, %{"error" => "not found"}} end)
+      assert {:error, {404, _}} = Client.get_oauth_provider(c, "my id")
+      assert_received {:request, "GET", "/api/v2/oauth/providers/my%20id", nil}
+
+      c = client(fn _ -> {200, %{"data" => %{"id" => 3}}} end)
+      assert {:ok, %{"id" => 3}} = Client.get_oauth_provider(c, 3)
+      assert_received {:request, "GET", "/api/v2/oauth/providers/3", nil}
+    end
+
+    test "update_oauth_provider without options sends an empty body" do
+      c = client(fn _ -> {200, %{"data" => %{"id" => 3}}} end)
+      assert {:ok, %{"id" => 3}} = Client.update_oauth_provider(c, 3)
+      assert_received {:request, "PATCH", "/api/v2/oauth/providers/3", body}
+      assert body == %{}
+    end
+
+    test "update_oauth_provider sends only the options given" do
+      c = client(fn _ -> {200, %{"data" => %{"id" => 3}}} end)
+
+      assert {:ok, _} =
+               Client.update_oauth_provider(c, "a b",
+                 name: "n",
+                 authorize_url: "https://a.test/auth",
+                 token_url: "https://a.test/token",
+                 client_id: "cid",
+                 client_secret: "new",
+                 scopes: [],
+                 auth_params: %{}
+               )
+
+      assert_received {:request, "PATCH", "/api/v2/oauth/providers/a%20b", body}
+
+      assert body == %{
+               "name" => "n",
+               "authorize_url" => "https://a.test/auth",
+               "token_url" => "https://a.test/token",
+               "client_id" => "cid",
+               "client_secret" => "new",
+               "scopes" => [],
+               "auth_params" => %{}
+             }
+    end
+
+    test "update_oauth_provider sends userinfo_url null only when the option is passed" do
+      c = client(fn _ -> {200, %{"data" => %{"id" => 3}}} end)
+
+      assert {:ok, _} = Client.update_oauth_provider(c, 3, name: "n")
+      assert_received {:request, "PATCH", "/api/v2/oauth/providers/3", body}
+      assert body == %{"name" => "n"}
+
+      assert {:ok, _} = Client.update_oauth_provider(c, 3, userinfo_url: nil)
+      assert_received {:request, "PATCH", "/api/v2/oauth/providers/3", body}
+      assert body == %{"userinfo_url" => nil}
+
+      assert {:ok, _} = Client.update_oauth_provider(c, 3, userinfo_url: "https://a.test/me")
+      assert_received {:request, "PATCH", "/api/v2/oauth/providers/3", body}
+      assert body == %{"userinfo_url" => "https://a.test/me"}
+    end
+
+    test "delete_oauth_provider returns :ok or the error" do
+      c = client(fn _ -> {204, nil} end)
+      assert :ok = Client.delete_oauth_provider(c, "a b")
+      assert_received {:request, "DELETE", "/api/v2/oauth/providers/a%20b", nil}
+
+      c = client(fn _ -> {404, %{"error" => "not found"}} end)
+      assert {:error, {404, _}} = Client.delete_oauth_provider(c, 9)
+    end
+
+    test "list_oauth_grants" do
+      c = client(fn _ -> {200, %{"data" => [%{"id" => 5}]}} end)
+      assert {:ok, [%{"id" => 5}]} = Client.list_oauth_grants(c)
+      assert_received {:request, "GET", "/api/v2/oauth/grants", nil}
+    end
+
+    test "delete_oauth_grant returns :ok or the error" do
+      c = client(fn _ -> {204, nil} end)
+      assert :ok = Client.delete_oauth_grant(c, 5)
+      assert_received {:request, "DELETE", "/api/v2/oauth/grants/5", nil}
+
+      assert :ok = Client.delete_oauth_grant(c, "a b")
+      assert_received {:request, "DELETE", "/api/v2/oauth/grants/a%20b", nil}
+
+      c = client(fn _ -> {404, %{"error" => "not found"}} end)
+      assert {:error, {404, _}} = Client.delete_oauth_grant(c, 9)
+    end
+
+    test "create_credential with only the name sends just that" do
+      c = client(fn _ -> {201, %{"data" => %{"id" => 1}}} end)
+      assert {:ok, %{"id" => 1}} = Client.create_credential(c, "stripe")
+      assert_received {:request, "POST", "/api/v2/credentials", body}
+      assert body == %{"name" => "stripe"}
+    end
+
+    test "create_credential sends the options given, secret included" do
+      c = client(fn _ -> {201, %{"data" => %{"id" => 1, "secret_set" => true}}} end)
+
+      assert {:ok, %{"secret_set" => true}} =
+               Client.create_credential(c, "gh",
+                 hosts: ["api.github.com"],
+                 oauth_provider: "github",
+                 kind: "github_app",
+                 app_id: "123",
+                 secret: "pem",
+                 agent: 7
+               )
+
+      assert_received {:request, "POST", "/api/v2/credentials", body}
+
+      assert body == %{
+               "name" => "gh",
+               "hosts" => ["api.github.com"],
+               "oauth_provider" => "github",
+               "kind" => "github_app",
+               "app_id" => "123",
+               "secret" => "pem",
+               "agent" => 7
+             }
+    end
+
+    test "create_credential returns a 422" do
+      c = client(fn _ -> {422, %{"error" => %{"hosts" => ["can't be blank"]}}} end)
+      assert {:error, {422, %{"error" => %{"hosts" => _}}}} = Client.create_credential(c, "x")
+    end
+
+    test "list_credentials" do
+      c = client(fn _ -> {200, %{"data" => [%{"id" => 1}]}} end)
+      assert {:ok, [%{"id" => 1}]} = Client.list_credentials(c)
+      assert_received {:request, "GET", "/api/v2/credentials", nil}
+    end
+
+    test "get_credential encodes the id and returns a 404" do
+      c = client(fn _ -> {200, %{"data" => %{"id" => 3}}} end)
+      assert {:ok, %{"id" => 3}} = Client.get_credential(c, 3)
+      assert_received {:request, "GET", "/api/v2/credentials/3", nil}
+
+      assert {:ok, _} = Client.get_credential(c, "a b")
+      assert_received {:request, "GET", "/api/v2/credentials/a%20b", nil}
+
+      c = client(fn _ -> {404, %{"error" => "not found"}} end)
+      assert {:error, {404, _}} = Client.get_credential(c, 9)
+    end
+
+    test "update_credential sends only the options given" do
+      c = client(fn _ -> {200, %{"data" => %{"id" => 3}}} end)
+      assert {:ok, %{"id" => 3}} = Client.update_credential(c, 3)
+      assert_received {:request, "PATCH", "/api/v2/credentials/3", body}
+      assert body == %{}
+
+      assert {:ok, _} = Client.update_credential(c, "a b", secret: "rotated", app_id: nil)
+      assert_received {:request, "PATCH", "/api/v2/credentials/a%20b", body}
+      assert body == %{"secret" => "rotated"}
+
+      assert {:ok, _} = Client.update_credential(c, 3, hosts: ["a.com"], app_id: "9", secret: "s")
+      assert_received {:request, "PATCH", "/api/v2/credentials/3", body}
+      assert body == %{"hosts" => ["a.com"], "app_id" => "9", "secret" => "s"}
+    end
+
+    test "delete_credential returns :ok or the error" do
+      c = client(fn _ -> {204, nil} end)
+      assert :ok = Client.delete_credential(c, 3)
+      assert_received {:request, "DELETE", "/api/v2/credentials/3", nil}
+
+      c = client(fn _ -> {404, %{"error" => "not found"}} end)
+      assert {:error, {404, _}} = Client.delete_credential(c, 9)
+    end
+  end
 end

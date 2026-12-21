@@ -39,6 +39,12 @@ Needs a Norns with these features (norns PRs 118-127).
   even as `nil`, which opens the connection to any agent) and
   `delete_connection/2`; `list_connection_messages/3`;
   `create_connection_route/4` and `delete_connection_route/3`.
+- `Client.create_oauth_provider/2`, `list_oauth_providers/1`,
+  `get_oauth_provider/2`, `update_oauth_provider/3` (`userinfo_url:` is sent
+  whenever given, even as `nil`, which clears it) and `delete_oauth_provider/2`;
+  `list_oauth_grants/1` and `delete_oauth_grant/2`; `create_credential/3`,
+  `list_credentials/1`, `get_credential/2`, `update_credential/3` and
+  `delete_credential/2`.
 
 ### Changed
 - Runs can be `"superseded"`. `wait: true` follows a superseded run to the
