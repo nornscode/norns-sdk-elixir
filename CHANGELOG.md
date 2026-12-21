@@ -45,6 +45,11 @@ Needs a Norns with these features (norns PRs 118-127).
   `list_oauth_grants/1` and `delete_oauth_grant/2`; `create_credential/3`,
   `list_credentials/1`, `get_credential/2`, `update_credential/3` and
   `delete_credential/2`.
+- `Client.create_run_webhook/3` (the signing `secret` is returned only here),
+  `list_run_webhooks/1`, `get_run_webhook/2`, `update_run_webhook/3`,
+  `delete_run_webhook/2` and `test_run_webhook/2` (a 502 is the test's result,
+  returned as `{:ok, result}`); `stand_ins/4`: short-lived credential
+  stand-ins for work outside a run.
 
 ### Changed
 - Runs can be `"superseded"`. `wait: true` follows a superseded run to the
