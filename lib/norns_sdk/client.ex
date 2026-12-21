@@ -238,6 +238,136 @@ defmodule NornsSdk.Client do
   def list_agent_versions(%__MODULE__{} = client, agent),
     do: data(get(client, "/api/v2/agents/#{segment(agent)}/versions"))
 
+  # --- Grants: who may ask whom ---
+
+  @doc """
+  An Agent's doors: who may ask it (`"incoming"`) and whom it may ask
+  (`"outgoing"`).
+  """
+  @spec list_grants(t(), integer() | String.t()) :: {:ok, map()} | {:error, term()}
+  def list_grants(%__MODULE__{} = client, agent),
+    do: data(get(client, "/api/v2/agents/#{segment(agent)}/grants"))
+
+  @doc """
+  Let `from_agent` ask `agent` at `door` (one of `agent`'s declared doors).
+  The Agent being asked decides, so use a key that can see it. Option:
+  `:expires_at`, an ISO 8601 time.
+  """
+  @spec create_grant(t(), integer() | String.t(), String.t(), String.t(), keyword()) ::
+          {:ok, map()} | {:error, term()}
+  def create_grant(%__MODULE__{} = client, agent, from_agent, door, opts \\ []) do
+    body =
+      %{"from" => from_agent, "door" => door}
+      |> maybe_put("expires_at", Keyword.get(opts, :expires_at))
+
+    data(post(client, "/api/v2/agents/#{segment(agent)}/grants", body))
+  end
+
+  @doc "Revoke a grant on `agent`, by the id `create_grant/5` or `list_grants/2` gave."
+  @spec revoke_grant(t(), integer() | String.t(), integer() | String.t()) ::
+          :ok | {:error, term()}
+  def revoke_grant(%__MODULE__{} = client, agent, grant_id),
+    do: delete(client, "/api/v2/agents/#{segment(agent)}/grants/#{segment(grant_id)}")
+
+  # --- Goals ---
+
+  @doc """
+  The Agent's goals, newest first. Option: `:status` (comma-separated for
+  several).
+  """
+  @spec list_goals(t(), integer() | String.t(), keyword()) ::
+          {:ok, [map()]} | {:error, term()}
+  def list_goals(%__MODULE__{} = client, agent, opts \\ []) do
+    query = maybe_query([], :status, Keyword.get(opts, :status))
+    data(get(client, "/api/v2/agents/#{segment(agent)}/goals" <> query_string(query)))
+  end
+
+  @doc """
+  Give a subagent a goal to work toward over many runs (one open goal per
+  subagent). Options: `:done_when`, `:metric`, `:deadline`, `:budget_usd`,
+  `:status_note`, `:milestones`, `:fresh_runs`, `:checker`, `:review_cron`,
+  `:review_timezone`, `:public` and `:public_tools`.
+  """
+  @spec create_goal(t(), integer() | String.t(), String.t(), String.t(), String.t(), keyword()) ::
+          {:ok, map()} | {:error, term()}
+  def create_goal(%__MODULE__{} = client, agent, subagent, title, target, opts \\ []) do
+    fields =
+      ~w(done_when metric deadline budget_usd status_note milestones fresh_runs checker
+         review_cron review_timezone public public_tools)a
+
+    body =
+      Enum.reduce(
+        fields,
+        %{"subagent" => subagent, "title" => title, "target" => target},
+        fn field, acc -> maybe_put(acc, Atom.to_string(field), Keyword.get(opts, field)) end
+      )
+
+    data(post(client, "/api/v2/agents/#{segment(agent)}/goals", body))
+  end
+
+  @doc "One goal in full: milestones, status note, metric readings, spend and recent changes."
+  @spec get_goal(t(), integer() | String.t(), integer() | String.t()) ::
+          {:ok, map()} | {:error, term()}
+  def get_goal(%__MODULE__{} = client, agent, goal_id),
+    do: data(get(client, "/api/v2/agents/#{segment(agent)}/goals/#{segment(goal_id)}"))
+
+  @doc """
+  Change a goal as a person. `changes` is a map or keyword list of any goal
+  field, `status` (`"paused"`, `"active"`, `"abandoned"`, `"done"`),
+  `add_milestones`, `drop_milestones` (ids), `checker` (`""` removes it),
+  `review_cron`, `public` and `public_tools`.
+  """
+  @spec update_goal(t(), integer() | String.t(), integer() | String.t(), map() | keyword()) ::
+          {:ok, map()} | {:error, term()}
+  def update_goal(%__MODULE__{} = client, agent, goal_id, changes) do
+    body = Map.new(changes, fn {k, v} -> {to_string(k), v} end)
+    data(patch(client, "/api/v2/agents/#{segment(agent)}/goals/#{segment(goal_id)}", body))
+  end
+
+  @doc """
+  A goal's log, newest first: notes, metric readings, milestones, status
+  changes. Options: `:kind`, `:limit` and `:before_id` (entries older than
+  that id).
+  """
+  @spec list_goal_entries(t(), integer() | String.t(), integer() | String.t(), keyword()) ::
+          {:ok, [map()]} | {:error, term()}
+  def list_goal_entries(%__MODULE__{} = client, agent, goal_id, opts \\ []) do
+    query =
+      []
+      |> maybe_query(:kind, Keyword.get(opts, :kind))
+      |> maybe_query(:limit, Keyword.get(opts, :limit))
+      |> maybe_query(:before_id, Keyword.get(opts, :before_id))
+
+    path = "/api/v2/agents/#{segment(agent)}/goals/#{segment(goal_id)}/entries"
+    data(get(client, path <> query_string(query)))
+  end
+
+  @doc """
+  Approve a milestone awaiting a person (`approve` true), or send it back
+  (false). Option: `:note`.
+  """
+  @spec decide_milestone(
+          t(),
+          integer() | String.t(),
+          integer() | String.t(),
+          integer() | String.t(),
+          boolean(),
+          keyword()
+        ) :: {:ok, map()} | {:error, term()}
+  def decide_milestone(%__MODULE__{} = client, agent, goal_id, milestone_id, approve, opts \\ [])
+      when is_boolean(approve) do
+    body = maybe_put(%{"approve" => approve}, "note", Keyword.get(opts, :note))
+
+    path =
+      "/api/v2/agents/#{segment(agent)}/goals/#{segment(goal_id)}" <>
+        "/milestones/#{segment(milestone_id)}/decide"
+
+    data(post(client, path, body))
+  end
+
+  defp query_string([]), do: ""
+  defp query_string(query), do: "?" <> URI.encode_query(query)
+
   # --- Messages ---
 
   @doc """

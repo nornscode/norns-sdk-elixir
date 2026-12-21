@@ -27,6 +27,10 @@ Needs a Norns with these features (norns PRs 118-127).
   `delete_agent_record/3`, `restore_agent_record/2`, `get_agent_definition/2`
   and `list_agent_versions/2`: the `/api/v2/agents` records.
 
+- `Client.list_grants/2`, `create_grant/5`, `revoke_grant/3`; `list_goals/3`,
+  `create_goal/6`, `get_goal/3`, `update_goal/4`, `list_goal_entries/4` and
+  `decide_milestone/6`.
+
 ### Changed
 - Runs can be `"superseded"`. `wait: true` follows a superseded run to the
   run that answers; `MessageResult.superseded?/1` is an interrupted run

@@ -142,6 +142,15 @@ The Agents themselves (create, archive, restore, definition history). Results ar
 {:ok, %{"restored" => _, "skipped" => _}} = NornsSdk.Client.restore_agent_record(client, "pls")
 ```
 
+### Grants and goals
+
+```elixir
+NornsSdk.Client.create_grant(client, "pls", "sales", "support")  # sales may ask pls at "support"
+{:ok, goal} = NornsSdk.Client.create_goal(client, "pls", "growth", "Reach 1,000", "1,000 followers")
+NornsSdk.Client.list_goal_entries(client, "pls", goal["id"], kind: "note", limit: 10)
+NornsSdk.Client.decide_milestone(client, "pls", goal["id"], 5, true, note: "Looks good")
+```
+
 ## Human-in-the-loop
 
 An agent can call the built-in `ask_human` tool to pause and ask a question.
