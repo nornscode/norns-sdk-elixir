@@ -58,6 +58,12 @@ Needs a Norns with these features (norns PRs 118-127).
   `create_hook/4` (the server generates the `token`), `list_hooks/1`,
   `get_hook/2`, `update_hook/3` (`message_path:` and `conversation_key_path:`
   are sent whenever given, even as `nil`) and `delete_hook/2`.
+- `Client.list_sessions/2` (`limit:`, `archived:`, `subagents:`),
+  `get_session/2`, `update_session/3` (`title:` is sent whenever given, even as
+  `nil`, which clears it), `delete_session/3` (archives; `force: true` past a
+  409 for an active run) and `restore_session/2`; `create_key/3` (the `token`
+  is in this response only), `list_keys/1`, `delete_key/2` (by name) and
+  `list_workers/1`.
 
 ### Changed
 - Runs can be `"superseded"`. `wait: true` follows a superseded run to the

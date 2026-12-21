@@ -227,6 +227,24 @@ hook["token"]  # the server generates it
 :ok = NornsSdk.Client.delete_hook(client, hook["id"])
 ```
 
+### Sessions, keys and workers
+
+```elixir
+{:ok, sessions} = NornsSdk.Client.list_sessions(client, limit: 20, archived: false)
+{:ok, session} = NornsSdk.Client.get_session(client, 12)  # with "messages" and "runs"
+{:ok, _} = NornsSdk.Client.update_session(client, 12, title: "Refund question")  # title: nil clears it
+:ok = NornsSdk.Client.delete_session(client, 12)  # archives; {:error, {409, _}} while a run is active, unless force: true
+{:ok, _} = NornsSdk.Client.restore_session(client, 12)
+
+# Key and worker admin needs a key over all agents, else {:error, {403, _}}
+{:ok, key} = NornsSdk.Client.create_key(client, "ci", %{kind: "api", agents: "all"})
+key["token"]  # in this response only: store it now
+{:ok, _} = NornsSdk.Client.create_key(client, "gpu", %{kind: "worker", gard_id: 3, capabilities: ["llm", "tools"]})
+{:ok, keys} = NornsSdk.Client.list_keys(client)  # never includes tokens
+:ok = NornsSdk.Client.delete_key(client, "ci")  # by name
+{:ok, workers} = NornsSdk.Client.list_workers(client)  # the connected ones
+```
+
 ## Human-in-the-loop
 
 An agent can call the built-in `ask_human` tool to pause and ask a question.

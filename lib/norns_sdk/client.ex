@@ -1221,6 +1221,136 @@ defmodule NornsSdk.Client do
   def delete_hook(%__MODULE__{} = client, id),
     do: delete(client, "/api/v2/hooks/#{segment(id)}")
 
+  # --- Sessions ---
+  # A session is one conversation with an agent: its messages and runs.
+
+  @doc """
+  The sessions this key can see, newest-updated first, as a list of maps
+  (no paging). Options, each sent only when given: `:limit` (the server
+  defaults to 100 and caps it at 500), `:archived` (`true` lists only the
+  archived sessions, otherwise only the others) and `:subagents` (`false`
+  leaves out subagent child conversations, which the server includes by
+  default).
+  """
+  @spec list_sessions(t(), keyword()) :: {:ok, [map()]} | {:error, term()}
+  def list_sessions(%__MODULE__{} = client, opts \\ []) do
+    query =
+      []
+      |> maybe_query(:limit, Keyword.get(opts, :limit))
+      |> maybe_query(:archived, bool_param(Keyword.get(opts, :archived)))
+      |> maybe_query(:subagents, bool_param(Keyword.get(opts, :subagents)))
+
+    data(get(client, "/api/v2/sessions" <> query_string(query)))
+  end
+
+  @doc """
+  One session, with its `"messages"` and `"runs"`. An archived session can
+  still be read by id. `{:error, {404, body}}` if it is unknown or out of
+  scope.
+  """
+  @spec get_session(t(), integer() | String.t()) :: {:ok, map()} | {:error, term()}
+  def get_session(%__MODULE__{} = client, id),
+    do: data(get(client, "/api/v2/sessions/#{segment(id)}"))
+
+  @doc """
+  Rename a session and return it (without its messages). The only option is
+  `:title`; it is sent whenever the option is present, so `title: nil` or an
+  empty title sends null or `""` and clears the title. Without `:title`
+  nothing is changed. The server trims the title and cuts it to 200
+  characters.
+  """
+  @spec update_session(t(), integer() | String.t(), keyword()) ::
+          {:ok, map()} | {:error, term()}
+  def update_session(%__MODULE__{} = client, id, opts) do
+    body =
+      if Keyword.has_key?(opts, :title),
+        do: %{"title" => opts[:title]},
+        else: %{}
+
+    data(patch(client, "/api/v2/sessions/#{segment(id)}", body))
+  end
+
+  @doc """
+  Archive a session; it is not deleted. Its messages, runs and events stay,
+  it leaves the list and its live process stops. `restore_session/2` undoes
+  it. Returns `:ok`.
+
+  While the session's latest run is active (pending, running or waiting) the
+  server refuses with `{:error, {409, body}}`; `force: true` archives it
+  anyway. `:force` is sent only when given. An unknown session is
+  `{:error, {404, body}}`.
+  """
+  @spec delete_session(t(), integer() | String.t(), keyword()) :: :ok | {:error, term()}
+  def delete_session(%__MODULE__{} = client, id, opts \\ []) do
+    query = maybe_query([], :force, bool_param(Keyword.get(opts, :force)))
+    delete(client, "/api/v2/sessions/#{segment(id)}" <> query_string(query))
+  end
+
+  @doc "Bring an archived session back and return it (`\"archived_at\"` is null again)."
+  @spec restore_session(t(), integer() | String.t()) :: {:ok, map()} | {:error, term()}
+  def restore_session(%__MODULE__{} = client, id),
+    do: data(post(client, "/api/v2/sessions/#{segment(id)}/restore", %{}))
+
+  # --- Keys ---
+  # Account-wide admin: only a key over every agent may call these, any other
+  # key gets `{:error, {403, body}}`. Keys are addressed by name, not id.
+
+  @doc """
+  Create an API key and return it: `"name"`, `"scope"`, `"inserted_at"` and
+  `"token"`. The `"token"` is in this response only: the server keeps just a
+  hash and `list_keys/1` never includes it, so save it now.
+
+  `name` is 1 to 100 characters and unique in the account (a duplicate or
+  other invalid value is `{:error, {422, body}}`). `scope` is a map or a
+  keyword list (its keys may be atoms or strings and are sent as strings):
+
+    * an API key: `%{kind: "api", agents: "all"}`; `agents` is `"all"`,
+      `"created"` (a creator key that makes agents and sees only those) or a
+      list of agent ids or slugs, and `acts_for_people: true` is optional
+    * a worker key: `%{kind: "worker", gard_id: 3, capabilities: ["llm",
+      "tools"]}`; `gard_id` is a gard of the account and `capabilities` a
+      non-empty subset of `"llm"` and `"tools"`
+  """
+  @spec create_key(t(), String.t(), map() | keyword()) :: {:ok, map()} | {:error, term()}
+  def create_key(%__MODULE__{} = client, name, scope) do
+    scope = Map.new(scope, fn {key, value} -> {to_string(key), value} end)
+    data(post(client, "/api/v2/keys", %{"name" => name, "scope" => scope}))
+  end
+
+  @doc """
+  The account's keys, each with `"name"`, `"scope"` and `"inserted_at"`.
+  Tokens are never included.
+  """
+  @spec list_keys(t()) :: {:ok, [map()]} | {:error, term()}
+  def list_keys(%__MODULE__{} = client),
+    do: data(get(client, "/api/v2/keys"))
+
+  @doc """
+  Revoke a key by name. Its next request is a 401, and a worker connected on
+  a revoked worker key is disconnected. Returns `:ok`; an unknown name is
+  `{:error, {404, body}}`.
+
+  The name is sent as one path segment, so a `/` in it is percent-encoded.
+  Raises `ArgumentError` for `""`, `"."` and `".."`, which would address
+  another route.
+  """
+  @spec delete_key(t(), String.t()) :: :ok | {:error, term()}
+  def delete_key(%__MODULE__{} = client, name),
+    do: delete(client, "/api/v2/keys/#{key_segment(name)}")
+
+  # --- Workers ---
+
+  @doc """
+  The workers connected to the account right now (serverless workers that
+  are not connected are not listed). Each map has `"worker_id"`,
+  `"capabilities"`, `"tools"`, `"tool_count"`, `"packs"`, `"gard"`,
+  `"agents"`, `"shared"`, `"draining"`, `"serverless"` and `"connected_at"`.
+  Needs a key over every agent, else `{:error, {403, body}}`.
+  """
+  @spec list_workers(t()) :: {:ok, [map()]} | {:error, term()}
+  def list_workers(%__MODULE__{} = client),
+    do: data(get(client, "/api/v2/workers"))
+
   # --- Conversations ---
 
   def list_conversations(%__MODULE__{} = client, agent) do
@@ -1375,6 +1505,15 @@ defmodule NornsSdk.Client do
 
   defp segment(agent), do: agent |> to_string() |> URI.encode()
 
+  defp key_segment(name) do
+    text = to_string(name)
+
+    if text in ["", ".", ".."],
+      do: raise(ArgumentError, "not a valid path segment: #{inspect(name)}")
+
+    URI.encode(text, &URI.char_unreserved?/1)
+  end
+
   defp req_opts(client), do: [headers: auth_headers(client)] ++ client.req_options
 
   defp delete(client, path) do
@@ -1388,6 +1527,9 @@ defmodule NornsSdk.Client do
   defp auth_headers(client) do
     [{"authorization", "Bearer #{client.api_key}"}]
   end
+
+  defp bool_param(nil), do: nil
+  defp bool_param(value), do: if(value, do: "true", else: "false")
 
   defp maybe_put(map, _key, nil), do: map
   defp maybe_put(map, key, value), do: Map.put(map, key, value)
