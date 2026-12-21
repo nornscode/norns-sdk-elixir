@@ -1026,6 +1026,201 @@ defmodule NornsSdk.Client do
     end
   end
 
+  # --- Triggers ---
+  # Start a subagent's run on a schedule ("schedule"), when an event arrives
+  # ("event") or once ("once").
+
+  @doc """
+  Create a trigger and return it. `subagent_id` is the subagent to run,
+  `message` what it is told. Options: `:kind` (`"schedule"`, the server
+  default, `"event"` or `"once"`), `:cron`, `:timezone`, `:event`,
+  `:event_filter`, `:conversation_key`, `:enabled`, `:fire_at` and `:post_to`
+  (a map like `%{"connection" => id_or_name, "chat" => chat_id_or_name}`
+  that posts the result to a chat); only those given are sent and the server
+  validates them. A trigger that is invalid for its kind is
+  `{:error, {422, body}}`.
+  """
+  @spec create_trigger(t(), integer() | String.t(), String.t(), String.t(), keyword()) ::
+          {:ok, map()} | {:error, term()}
+  def create_trigger(%__MODULE__{} = client, subagent_id, name, message, opts \\ []) do
+    body =
+      Enum.reduce(
+        ~w(kind cron timezone event event_filter conversation_key enabled fire_at post_to)a,
+        %{"subagent_id" => subagent_id, "name" => name, "message" => message},
+        fn key, acc -> maybe_put(acc, Atom.to_string(key), Keyword.get(opts, key)) end
+      )
+
+    data(post(client, "/api/v2/triggers", body))
+  end
+
+  @doc "The triggers this key can see. Option: `:subagent_id`, sent only when given."
+  @spec list_triggers(t(), keyword()) :: {:ok, [map()]} | {:error, term()}
+  def list_triggers(%__MODULE__{} = client, opts \\ []) do
+    query = maybe_query([], :subagent_id, Keyword.get(opts, :subagent_id))
+    data(get(client, "/api/v2/triggers" <> query_string(query)))
+  end
+
+  @doc "One trigger."
+  @spec get_trigger(t(), integer() | String.t()) :: {:ok, map()} | {:error, term()}
+  def get_trigger(%__MODULE__{} = client, id),
+    do: data(get(client, "/api/v2/triggers/#{segment(id)}"))
+
+  @doc """
+  Change a trigger and return it. Options: `:name`, `:kind`, `:cron`,
+  `:timezone`, `:event`, `:event_filter`, `:message`, `:conversation_key`,
+  `:enabled`, `:fire_at` and `:post_to`; only those given are sent, so
+  `enabled: false` disables it. The subagent cannot change.
+
+  The server re-validates the whole trigger on every update, so the fields its
+  kind needs must be set afterwards (`{:error, {422, body}}` if not).
+
+  `:cron`, `:event`, `:conversation_key`, `:fire_at` and `:post_to` can be
+  cleared: they are sent whenever the option is present, so `post_to: nil`
+  sends null and clears it, and leaving the option out keeps the value. The
+  others are left alone when `nil`.
+  """
+  @spec update_trigger(t(), integer() | String.t(), keyword()) ::
+          {:ok, map()} | {:error, term()}
+  def update_trigger(%__MODULE__{} = client, id, opts \\ []) do
+    body =
+      Enum.reduce(
+        ~w(name kind timezone event_filter message enabled)a,
+        %{},
+        fn key, acc -> maybe_put(acc, Atom.to_string(key), Keyword.get(opts, key)) end
+      )
+
+    body =
+      Enum.reduce(~w(cron event conversation_key fire_at post_to)a, body, fn key, acc ->
+        if Keyword.has_key?(opts, key),
+          do: Map.put(acc, Atom.to_string(key), opts[key]),
+          else: acc
+      end)
+
+    data(patch(client, "/api/v2/triggers/#{segment(id)}", body))
+  end
+
+  @doc "Delete a trigger. Returns `:ok`."
+  @spec delete_trigger(t(), integer() | String.t()) :: :ok | {:error, term()}
+  def delete_trigger(%__MODULE__{} = client, id),
+    do: delete(client, "/api/v2/triggers/#{segment(id)}")
+
+  @doc """
+  Fire a trigger now, outside its schedule. This does not use up the next
+  scheduled firing. Returns the server's answer as it is, not unwrapped from
+  `"data"`: `{:ok, %{"status" => "accepted", "run_id" => 42}}`. When the agent
+  is busy the answer is `{:error, {409, %{"error" => "agent is busy"}}}`; no
+  such trigger is `{:error, {404, body}}`.
+  """
+  @spec fire_trigger(t(), integer() | String.t()) :: {:ok, map()} | {:error, term()}
+  def fire_trigger(%__MODULE__{} = client, id) do
+    case post(client, "/api/v2/triggers/#{segment(id)}/fire", %{}) do
+      {:ok, body} -> {:ok, body}
+      other -> other
+    end
+  end
+
+  # --- Events ---
+
+  @doc """
+  Deliver an event to the account's event triggers. `event` is a lowercase
+  name matching `[a-z0-9][a-z0-9_.:-]{0,99}`. Option: `:payload`, a map (a
+  JSON object), sent only when given.
+
+  Returns the server's answer as it is, not unwrapped from `"data"`:
+  `{:ok, %{"status" => "accepted", "event" => name, "fired" => [...],
+  "skipped" => [...]}}`. `"fired"` lists the triggers that started a run;
+  `"skipped"` those that matched but did not (a busy conversation, most
+  often). An event nobody subscribed to is accepted with both lists empty. A
+  malformed name or payload is `{:error, {422, body}}`.
+  """
+  @spec send_event(t(), String.t(), keyword()) :: {:ok, map()} | {:error, term()}
+  def send_event(%__MODULE__{} = client, event, opts \\ []) do
+    body = maybe_put(%{"event" => event}, "payload", Keyword.get(opts, :payload))
+
+    case post(client, "/api/v2/events", body) do
+      {:ok, body} -> {:ok, body}
+      other -> other
+    end
+  end
+
+  # --- Hooks ---
+  # An inbound webhook: an outside service POSTs to the hook's URL and the
+  # server starts a run. Sending to that URL is not part of this client.
+
+  @doc """
+  Create a hook and return it. Options: `:message_path` and
+  `:conversation_key_path` (where in the incoming JSON to read the run's
+  message and conversation key), `:signature_type`, `:signing_secret` and
+  `:enabled`; only those given are sent and the server validates them (a bad
+  one is `{:error, {422, body}}`).
+
+  `:signature_type` is `"none"` (the server default), `"github"`, `"stripe"`
+  or `"slack"`; anything but `"none"` needs `:signing_secret`, which is
+  write-only and never returned.
+
+  There is no `:token` option: the server generates it, and the returned map
+  carries `"token"` and `"path"`.
+  """
+  @spec create_hook(t(), integer() | String.t(), String.t(), keyword()) ::
+          {:ok, map()} | {:error, term()}
+  def create_hook(%__MODULE__{} = client, subagent_id, name, opts \\ []) do
+    body =
+      Enum.reduce(
+        ~w(message_path conversation_key_path signature_type signing_secret enabled)a,
+        %{"subagent_id" => subagent_id, "name" => name},
+        fn key, acc -> maybe_put(acc, Atom.to_string(key), Keyword.get(opts, key)) end
+      )
+
+    data(post(client, "/api/v2/hooks", body))
+  end
+
+  @doc "The hooks this key can see. The server takes no filters."
+  @spec list_hooks(t()) :: {:ok, [map()]} | {:error, term()}
+  def list_hooks(%__MODULE__{} = client),
+    do: data(get(client, "/api/v2/hooks"))
+
+  @doc """
+  One hook, with its `"token"` and `"path"` but never its signing secret.
+  """
+  @spec get_hook(t(), integer() | String.t()) :: {:ok, map()} | {:error, term()}
+  def get_hook(%__MODULE__{} = client, id),
+    do: data(get(client, "/api/v2/hooks/#{segment(id)}"))
+
+  @doc """
+  Change a hook and return it. Options: `:name`, `:message_path`,
+  `:conversation_key_path`, `:signature_type`, `:signing_secret` and
+  `:enabled`; only those given are sent, so `enabled: false` disables it. The
+  subagent and the token are fixed. The server re-validates the whole hook on
+  every update (`{:error, {422, body}}`).
+
+  `:message_path` and `:conversation_key_path` can be cleared: they are sent
+  whenever the option is present, so `message_path: nil` sends null and clears
+  it, and leaving the option out keeps the value. The others are left alone
+  when `nil`.
+  """
+  @spec update_hook(t(), integer() | String.t(), keyword()) ::
+          {:ok, map()} | {:error, term()}
+  def update_hook(%__MODULE__{} = client, id, opts \\ []) do
+    body =
+      Enum.reduce(~w(name signature_type signing_secret enabled)a, %{}, fn key, acc ->
+        maybe_put(acc, Atom.to_string(key), Keyword.get(opts, key))
+      end)
+
+    body =
+      Enum.reduce(~w(message_path conversation_key_path)a, body, fn key, acc ->
+        if Keyword.has_key?(opts, key),
+          do: Map.put(acc, Atom.to_string(key), opts[key]),
+          else: acc
+      end)
+
+    data(patch(client, "/api/v2/hooks/#{segment(id)}", body))
+  end
+
+  @doc "Delete a hook. Returns `:ok`."
+  @spec delete_hook(t(), integer() | String.t()) :: :ok | {:error, term()}
+  def delete_hook(%__MODULE__{} = client, id),
+    do: delete(client, "/api/v2/hooks/#{segment(id)}")
+
   # --- Conversations ---
 
   def list_conversations(%__MODULE__{} = client, agent) do
