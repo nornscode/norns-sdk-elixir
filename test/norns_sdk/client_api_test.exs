@@ -275,4 +275,88 @@ defmodule NornsSdk.ClientApiTest do
       Map.new(extra, fn {k, v} -> {to_string(k), v} end)
     )
   end
+
+  describe "agent records" do
+    test "list_agent_records" do
+      c = client(fn _ -> {200, %{"data" => [%{"slug" => "pls"}]}} end)
+      assert {:ok, [%{"slug" => "pls"}]} = Client.list_agent_records(c)
+      assert_received {:request, "GET", "/api/v2/agents", nil}
+    end
+
+    test "list_agent_records with archived: true" do
+      c = client(fn _ -> {200, %{"data" => []}} end)
+      assert {:ok, []} = Client.list_agent_records(c, archived: true)
+      assert_received {:request, "GET", "/api/v2/agents?archived=true", nil}
+    end
+
+    test "create_agent_record sends only the given fields" do
+      c = client(fn _ -> {201, %{"data" => %{"slug" => "pls"}}} end)
+      assert {:ok, %{"slug" => "pls"}} = Client.create_agent_record(c, "PLS")
+      assert_received {:request, "POST", "/api/v2/agents", %{"name" => "PLS"} = body}
+      assert map_size(body) == 1
+
+      Client.create_agent_record(c, "PLS", slug: "pls", workers: "own", definition_owner: "code")
+      assert_received {:request, "POST", "/api/v2/agents", body}
+      assert body == %{"name" => "PLS", "slug" => "pls", "workers" => "own", "definition_owner" => "code"}
+    end
+
+    test "create_agent_record surfaces a 422" do
+      c = client(fn _ -> {422, %{"error" => %{"slug" => ["taken"]}}} end)
+      assert {:error, {422, _}} = Client.create_agent_record(c, "PLS", slug: "pls")
+    end
+
+    test "get_agent_record" do
+      c = client(fn _ -> {200, %{"data" => %{"slug" => "pls"}}} end)
+      assert {:ok, %{"slug" => "pls"}} = Client.get_agent_record(c, "pls")
+      assert_received {:request, "GET", "/api/v2/agents/pls", nil}
+    end
+
+    test "delete_agent_record answers :ok on 204" do
+      c = client(fn _ -> {204, nil} end)
+      assert :ok = Client.delete_agent_record(c, "pls")
+      assert_received {:request, "DELETE", "/api/v2/agents/pls", nil}
+    end
+
+    test "delete_agent_record with force: true" do
+      c = client(fn _ -> {204, nil} end)
+      assert :ok = Client.delete_agent_record(c, "pls", force: true)
+      assert_received {:request, "DELETE", "/api/v2/agents/pls?force=true", nil}
+    end
+
+    test "delete_agent_record 409 when a run is in progress" do
+      c = client(fn _ -> {409, %{"error" => "a subagent has an active run"}} end)
+      assert {:error, {409, %{"error" => _}}} = Client.delete_agent_record(c, "pls")
+    end
+
+    test "restore_agent_record posts an empty body and returns the map as is" do
+      resp = %{"slug" => "pls", "restored" => ["helper"], "skipped" => []}
+      c = client(fn _ -> {200, %{"data" => resp}} end)
+      assert {:ok, ^resp} = Client.restore_agent_record(c, "pls")
+      assert_received {:request, "POST", "/api/v2/agents/pls/restore", %{}}
+    end
+
+    test "restore_agent_record 403 for a creator key" do
+      c = client(fn _ -> {403, %{"error" => "forbidden"}} end)
+      assert {:error, {403, _}} = Client.restore_agent_record(c, "pls")
+    end
+
+    test "get_agent_definition" do
+      data = %{"number" => 2, "diff" => %{}, "summary" => "s", "inserted_at" => "t", "definition" => %{}}
+      c = client(fn _ -> {200, %{"data" => data}} end)
+      assert {:ok, ^data} = Client.get_agent_definition(c, "pls")
+      assert_received {:request, "GET", "/api/v2/agents/pls/definition", nil}
+    end
+
+    test "get_agent_definition 404 when none" do
+      c = client(fn _ -> {404, %{"error" => "not found"}} end)
+      assert {:error, {404, %{"error" => "not found"}}} = Client.get_agent_definition(c, "pls")
+    end
+
+    test "list_agent_versions" do
+      versions = [%{"number" => 1, "diff" => %{}, "summary" => "s", "inserted_at" => "t"}]
+      c = client(fn _ -> {200, %{"data" => versions}} end)
+      assert {:ok, ^versions} = Client.list_agent_versions(c, "my agent")
+      assert_received {:request, "GET", "/api/v2/agents/my%20agent/versions", nil}
+    end
+  end
 end

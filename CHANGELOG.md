@@ -23,6 +23,9 @@ Needs a Norns with these features (norns PRs 118-127).
   run) and `input_policy:`.
 - `RunResponse`: `superseded_by_run_id`, `origin_run_id`, `origin`, `caller`
   and `outcomes`. `Client.new/2` takes `req_options:`.
+- `Client.list_agent_records/2`, `create_agent_record/3`, `get_agent_record/2`,
+  `delete_agent_record/3`, `restore_agent_record/2`, `get_agent_definition/2`
+  and `list_agent_versions/2`: the `/api/v2/agents` records.
 
 - `Client.list_grants/2`, `create_grant/5`, `revoke_grant/3`; `list_goals/3`,
   `create_goal/6`, `get_goal/3`, `update_goal/4`, `list_goal_entries/4` and
