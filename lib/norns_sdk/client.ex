@@ -1351,6 +1351,108 @@ defmodule NornsSdk.Client do
   def list_workers(%__MODULE__{} = client),
     do: data(get(client, "/api/v2/workers"))
 
+  # --- Serverless workers ---
+  # A serverless worker is declared once (a wake URL and its tools); Norns
+  # wakes it when work arrives. These are the declarations, identified by
+  # their numeric `"id"`, not by `worker_id`. All of them need a key over every
+  # agent, else `{:error, {403, body}}` (see `list_workers/1`).
+
+  @doc """
+  Declare a serverless worker and return it. `worker_id` is unique in the
+  account (a taken one is `{:error, {422, body}}`) and `wake_url` is the
+  http(s) URL Norns calls to wake it. Options (only those given are sent, so
+  `enabled: false` is sent):
+
+    * `:tools` - a list of maps, each with `"name"`, `"description"` and
+      `"input_schema"` (and an optional `"pack"`)
+    * `:capabilities` - a non-empty subset of `"llm"` and `"tools"` (server
+      default `["tools"]`)
+    * `:enabled` - server default `true`
+    * `:agents` - `"all"` or a non-empty list of agent ids or slugs (server
+      default: the default agent only)
+
+  The server validates them; a bad one is `{:error, {422, body}}`. Needs a key
+  over every agent, else `{:error, {403, body}}`.
+
+  **The signing secret is in the returned map (`"secret"`) in this response
+  only and is never shown again (list and get leave it out), so store it
+  now.** The server generates it; there is no `:secret` option.
+  """
+  @spec create_serverless_worker(t(), String.t(), String.t(), keyword()) ::
+          {:ok, map()} | {:error, term()}
+  def create_serverless_worker(%__MODULE__{} = client, worker_id, wake_url, opts \\ []) do
+    body =
+      Enum.reduce(
+        ~w(tools capabilities enabled agents)a,
+        %{"worker_id" => worker_id, "wake_url" => wake_url},
+        fn key, acc -> maybe_put(acc, Atom.to_string(key), Keyword.get(opts, key)) end
+      )
+
+    data(post(client, "/api/v2/serverless_workers", body))
+  end
+
+  @doc """
+  The account's serverless workers: the declarations, sleeping ones included
+  (unlike `list_workers/1`, which lists only connected workers). Each map has
+  the live state (`"awake"`, `"last_woken_at"`) and never the secret. The
+  server takes no filters. Needs a key over every agent, else
+  `{:error, {403, body}}`.
+  """
+  @spec list_serverless_workers(t()) :: {:ok, [map()]} | {:error, term()}
+  def list_serverless_workers(%__MODULE__{} = client),
+    do: data(get(client, "/api/v2/serverless_workers"))
+
+  @doc """
+  One serverless worker, without its secret. `id` is the numeric `"id"` in the
+  returned maps, not the `worker_id`. `{:error, {404, body}}` if there is no
+  such worker. Needs a key over every agent, else `{:error, {403, body}}`.
+  """
+  @spec get_serverless_worker(t(), integer() | String.t()) :: {:ok, map()} | {:error, term()}
+  def get_serverless_worker(%__MODULE__{} = client, id),
+    do: data(get(client, "/api/v2/serverless_workers/#{segment(id)}"))
+
+  @doc """
+  Change a serverless worker and return it, without its secret. Options:
+  `:worker_id`, `:wake_url`, `:tools`, `:capabilities`, `:enabled` and
+  `:agents`, which mean what they do in `create_serverless_worker/4`. Only
+  those given are sent (`nil` leaves a field alone), so `enabled: false`
+  disables it and `tools: []` clears the tools; `:capabilities` must stay
+  non-empty. The secret cannot be changed or rotated. `id` is the numeric
+  `"id"`. `{:error, {404, body}}` if there is no such worker,
+  `{:error, {422, body}}` if the server rejects a value. Needs a key over
+  every agent, else `{:error, {403, body}}`.
+  """
+  @spec update_serverless_worker(t(), integer() | String.t(), keyword()) ::
+          {:ok, map()} | {:error, term()}
+  def update_serverless_worker(%__MODULE__{} = client, id, opts \\ []) do
+    body =
+      Enum.reduce(~w(worker_id wake_url tools capabilities enabled agents)a, %{}, fn key, acc ->
+        maybe_put(acc, Atom.to_string(key), Keyword.get(opts, key))
+      end)
+
+    data(patch(client, "/api/v2/serverless_workers/#{segment(id)}", body))
+  end
+
+  @doc """
+  Delete a serverless worker. Returns `:ok`; `{:error, {404, body}}` if there
+  is no such `id`. Needs a key over every agent, else `{:error, {403, body}}`.
+  """
+  @spec delete_serverless_worker(t(), integer() | String.t()) :: :ok | {:error, term()}
+  def delete_serverless_worker(%__MODULE__{} = client, id),
+    do: delete(client, "/api/v2/serverless_workers/#{segment(id)}")
+
+  @doc """
+  Ask Norns to wake a serverless worker now, for checking a deployment end to
+  end. Returns `{:ok, %{"worker_id" => ..., "status" => "waking"}}`. The 202
+  only means the wake was queued (it is sent asynchronously), not that the
+  worker is up: if it connected, it appears in `list_workers/1` shortly
+  after. `{:error, {404, body}}` if there is no such `id`. Needs a key over
+  every agent, else `{:error, {403, body}}`.
+  """
+  @spec wake_serverless_worker(t(), integer() | String.t()) :: {:ok, map()} | {:error, term()}
+  def wake_serverless_worker(%__MODULE__{} = client, id),
+    do: data(post(client, "/api/v2/serverless_workers/#{segment(id)}/wake", %{}))
+
   # --- Conversations ---
 
   def list_conversations(%__MODULE__{} = client, agent) do
