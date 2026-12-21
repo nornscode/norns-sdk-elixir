@@ -194,6 +194,21 @@ NornsSdk.Client.decide_milestone(client, "pls", goal["id"], 5, true, note: "Look
 :ok = NornsSdk.Client.delete_oauth_provider(client, app["id"])
 ```
 
+### Run webhooks
+
+```elixir
+{:ok, hook} = NornsSdk.Client.create_run_webhook(client, "https://example.com/hook", events: ["run.completed"])
+hook["secret"]  # the signing secret appears in this response only: store it now
+{:ok, _} = NornsSdk.Client.update_run_webhook(client, hook["id"], enabled: false)  # only the options given are sent
+{:ok, %{"status" => "delivered"}} = NornsSdk.Client.test_run_webhook(client, hook["id"])  # "rejected" / "unreachable" come back as {:ok, result} too
+{:ok, hooks} = NornsSdk.Client.list_run_webhooks(client)
+{:ok, _} = NornsSdk.Client.get_run_webhook(client, hook["id"])
+:ok = NornsSdk.Client.delete_run_webhook(client, hook["id"])
+
+# Five-minute stand-ins for credentials an Agent's worker uses outside a run
+{:ok, %{"stand_ins" => tokens}} = NornsSdk.Client.stand_ins(client, "support", ["stripe"], person: "alice")
+```
+
 ## Human-in-the-loop
 
 An agent can call the built-in `ask_human` tool to pause and ask a question.

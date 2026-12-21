@@ -845,5 +845,113 @@ defmodule NornsSdk.ClientApiTest do
       c = client(fn _ -> {404, %{"error" => "not found"}} end)
       assert {:error, {404, _}} = Client.delete_credential(c, 9)
     end
+
+    test "stand_ins sends agent and credentials, and person only when given" do
+      body = %{"person" => "alice", "stand_ins" => %{"stripe" => "nst_1"}, "agent_id" => 4, "expires_in" => 300}
+      c = client(fn _ -> {200, %{"data" => body}} end)
+
+      assert {:ok, ^body} = Client.stand_ins(c, "support", ["stripe"])
+      assert_received {:request, "POST", "/api/v2/credentials/stand-ins", sent}
+      assert sent == %{"agent" => "support", "credentials" => ["stripe"]}
+
+      assert {:ok, _} = Client.stand_ins(c, 4, ["stripe", "gh"], person: "alice")
+      assert_received {:request, "POST", "/api/v2/credentials/stand-ins", sent}
+      assert sent == %{"agent" => 4, "credentials" => ["stripe", "gh"], "person" => "alice"}
+
+      assert {:ok, _} = Client.stand_ins(c, 4, ["stripe"], person: nil)
+      assert_received {:request, "POST", "/api/v2/credentials/stand-ins", sent}
+      assert sent == %{"agent" => 4, "credentials" => ["stripe"]}
+
+      c = client(fn _ -> {422, %{"error" => %{"credentials" => ["no owner"]}}} end)
+      assert {:error, {422, _}} = Client.stand_ins(c, 4, ["stripe"])
+    end
+  end
+
+  describe "run webhooks" do
+    test "create_run_webhook sends only the options given" do
+      c = client(fn _ -> {201, %{"data" => %{"id" => 1, "secret" => "whsec_1"}}} end)
+      assert {:ok, %{"secret" => "whsec_1"}} = Client.create_run_webhook(c, "https://x.test/h")
+      assert_received {:request, "POST", "/api/v2/run_webhooks", body}
+      assert body == %{"url" => "https://x.test/h"}
+
+      assert {:ok, _} =
+               Client.create_run_webhook(c, "https://x.test/h",
+                 events: ["run.failed"],
+                 enabled: false,
+                 agent: "support"
+               )
+
+      assert_received {:request, "POST", "/api/v2/run_webhooks", body}
+
+      assert body == %{
+               "url" => "https://x.test/h",
+               "events" => ["run.failed"],
+               "enabled" => false,
+               "agent" => "support"
+             }
+    end
+
+    test "list_run_webhooks" do
+      c = client(fn _ -> {200, %{"data" => [%{"id" => 1}]}} end)
+      assert {:ok, [%{"id" => 1}]} = Client.list_run_webhooks(c)
+      assert_received {:request, "GET", "/api/v2/run_webhooks", nil}
+    end
+
+    test "get_run_webhook encodes the id and returns a 404" do
+      c = client(fn _ -> {200, %{"data" => %{"id" => 3}}} end)
+      assert {:ok, %{"id" => 3}} = Client.get_run_webhook(c, 3)
+      assert_received {:request, "GET", "/api/v2/run_webhooks/3", nil}
+
+      assert {:ok, _} = Client.get_run_webhook(c, "a b")
+      assert_received {:request, "GET", "/api/v2/run_webhooks/a%20b", nil}
+
+      c = client(fn _ -> {404, %{"error" => "not found"}} end)
+      assert {:error, {404, _}} = Client.get_run_webhook(c, 9)
+    end
+
+    test "update_run_webhook sends only the options given" do
+      c = client(fn _ -> {200, %{"data" => %{"id" => 3}}} end)
+      assert {:ok, %{"id" => 3}} = Client.update_run_webhook(c, 3)
+      assert_received {:request, "PATCH", "/api/v2/run_webhooks/3", body}
+      assert body == %{}
+
+      assert {:ok, _} = Client.update_run_webhook(c, "a b", enabled: false, url: nil)
+      assert_received {:request, "PATCH", "/api/v2/run_webhooks/a%20b", body}
+      assert body == %{"enabled" => false}
+
+      assert {:ok, _} = Client.update_run_webhook(c, 3, url: "https://y.test", events: ["run.waiting"])
+      assert_received {:request, "PATCH", "/api/v2/run_webhooks/3", body}
+      assert body == %{"url" => "https://y.test", "events" => ["run.waiting"]}
+    end
+
+    test "delete_run_webhook returns :ok or the error" do
+      c = client(fn _ -> {204, nil} end)
+      assert :ok = Client.delete_run_webhook(c, 3)
+      assert_received {:request, "DELETE", "/api/v2/run_webhooks/3", nil}
+
+      c = client(fn _ -> {404, %{"error" => "not found"}} end)
+      assert {:error, {404, _}} = Client.delete_run_webhook(c, 9)
+    end
+
+    test "test_run_webhook returns the result for 200 and 502, an error otherwise" do
+      c = client(fn _ -> {200, %{"data" => %{"status" => "delivered"}}} end)
+      assert {:ok, %{"status" => "delivered"}} = Client.test_run_webhook(c, 3)
+      assert_received {:request, "POST", "/api/v2/run_webhooks/3/test", _}
+
+      rejected = %{"status" => "rejected", "http_status" => 500}
+      c = client(fn _ -> {502, %{"data" => rejected}} end)
+      assert {:ok, ^rejected} = Client.test_run_webhook(c, "a b")
+      assert_received {:request, "POST", "/api/v2/run_webhooks/a%20b/test", _}
+
+      unreachable = %{"status" => "unreachable", "error" => "econnrefused"}
+      c = client(fn _ -> {502, %{"data" => unreachable}} end)
+      assert {:ok, ^unreachable} = Client.test_run_webhook(c, 3)
+
+      c = client(fn _ -> {502, %{"error" => "bad gateway"}} end)
+      assert {:error, {502, _}} = Client.test_run_webhook(c, 3)
+
+      c = client(fn _ -> {404, %{"error" => "not found"}} end)
+      assert {:error, {404, _}} = Client.test_run_webhook(c, 9)
+    end
   end
 end

@@ -915,6 +915,117 @@ defmodule NornsSdk.Client do
   def delete_credential(%__MODULE__{} = client, id),
     do: delete(client, "/api/v2/credentials/#{segment(id)}")
 
+  @doc """
+  Stand-ins for work an Agent does outside any run: an owner's Send on a
+  card, a mail watch. `credentials` are names, each of which one of the
+  Agent's live subagents must use. `agent` is an agent id or slug. Option:
+  `:person`, sent only when given and not empty; it defaults to the first
+  `person:` owner of such a subagent, and must own it.
+
+  Returns `{:ok, %{"person" => ..., "stand_ins" => %{name => "nst_..."},
+  "agent_id" => id, "expires_in" => 300}}`. A stand-in is a placeholder, never
+  the secret, and lasts about five minutes, so ask again for each piece of
+  work; the worker sends its requests through the gateway
+  (`<url>/gateway/<host>`) with it. The server answers `422` (so
+  `{:error, {422, body}}`) when a credential is not used by a live subagent
+  or has no owner, or when `:person` does not own it.
+  """
+  @spec stand_ins(t(), integer() | String.t(), [String.t()], keyword()) ::
+          {:ok, map()} | {:error, term()}
+  def stand_ins(%__MODULE__{} = client, agent, credentials, opts \\ [])
+      when is_list(credentials) do
+    body =
+      case Keyword.get(opts, :person) do
+        person when person in [nil, ""] -> %{}
+        person -> %{"person" => person}
+      end
+
+    data(
+      post(
+        client,
+        "/api/v2/credentials/stand-ins",
+        Map.merge(body, %{"agent" => agent, "credentials" => credentials})
+      )
+    )
+  end
+
+  # --- Run webhooks ---
+  # The server POSTs run events (run.waiting, run.completed, run.failed,
+  # run.superseded) to your URL.
+
+  @doc """
+  Create a run webhook and return it. `url` must be http(s). Options:
+  `:events` (a subset of `run.waiting`, `run.completed`, `run.failed` and
+  `run.superseded`), `:enabled` and `:agent` (an agent id or slug; a key over
+  all agents may leave it out, and the webhook then hears every agent); only
+  those given are sent.
+
+  **The signing secret is in the returned map (`"secret"`) in this response
+  only and is never shown again, so store it now.** The server generates it;
+  the client cannot choose one.
+  """
+  @spec create_run_webhook(t(), String.t(), keyword()) :: {:ok, map()} | {:error, term()}
+  def create_run_webhook(%__MODULE__{} = client, url, opts \\ []) do
+    body =
+      Enum.reduce(~w(events enabled agent)a, %{"url" => url}, fn key, acc ->
+        maybe_put(acc, Atom.to_string(key), Keyword.get(opts, key))
+      end)
+
+    data(post(client, "/api/v2/run_webhooks", body))
+  end
+
+  @doc "The run webhooks this key can see, without their secrets. The server takes no filters."
+  @spec list_run_webhooks(t()) :: {:ok, [map()]} | {:error, term()}
+  def list_run_webhooks(%__MODULE__{} = client),
+    do: data(get(client, "/api/v2/run_webhooks"))
+
+  @doc "One run webhook (without its secret)."
+  @spec get_run_webhook(t(), integer() | String.t()) :: {:ok, map()} | {:error, term()}
+  def get_run_webhook(%__MODULE__{} = client, id),
+    do: data(get(client, "/api/v2/run_webhooks/#{segment(id)}"))
+
+  @doc """
+  Change a run webhook and return it. Options: `:url`, `:events` and
+  `:enabled`; only those given are sent, so `enabled: false` disables it. The
+  secret and the agent are fixed.
+  """
+  @spec update_run_webhook(t(), integer() | String.t(), keyword()) ::
+          {:ok, map()} | {:error, term()}
+  def update_run_webhook(%__MODULE__{} = client, id, opts \\ []) do
+    body =
+      Enum.reduce(~w(url events enabled)a, %{}, fn key, acc ->
+        maybe_put(acc, Atom.to_string(key), Keyword.get(opts, key))
+      end)
+
+    data(patch(client, "/api/v2/run_webhooks/#{segment(id)}", body))
+  end
+
+  @doc "Delete a run webhook. Returns `:ok`."
+  @spec delete_run_webhook(t(), integer() | String.t()) :: :ok | {:error, term()}
+  def delete_run_webhook(%__MODULE__{} = client, id),
+    do: delete(client, "/api/v2/run_webhooks/#{segment(id)}")
+
+  @doc """
+  Deliver a sample `run.test` event to the webhook now and report what
+  happened. Returns `{:ok, result}` where `result` is one of:
+
+    * `%{"status" => "delivered"}`
+    * `%{"status" => "rejected", "http_status" => 500}` (the receiver
+      answered non-2xx)
+    * `%{"status" => "unreachable", "error" => "..."}`
+
+  The server answers the last two with HTTP 502, but that body is the result
+  of the test, so it is returned as `{:ok, result}`, not as an error. Other
+  failures (401, 404, ...) are `{:error, {status, body}}`.
+  """
+  @spec test_run_webhook(t(), integer() | String.t()) :: {:ok, map()} | {:error, term()}
+  def test_run_webhook(%__MODULE__{} = client, id) do
+    case post(client, "/api/v2/run_webhooks/#{segment(id)}/test", %{}) do
+      {:error, {502, %{"data" => %{"status" => _} = result}}} -> {:ok, result}
+      other -> data(other)
+    end
+  end
+
   # --- Conversations ---
 
   def list_conversations(%__MODULE__{} = client, agent) do
