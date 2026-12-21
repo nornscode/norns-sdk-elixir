@@ -761,6 +761,154 @@ defmodule NornsSdk.Client do
   def delete_connection_route(%__MODULE__{} = client, id, route_id),
     do: delete(client, "/api/v2/connections/#{segment(id)}/routes/#{segment(route_id)}")
 
+  # --- OAuth providers ---
+
+  @doc """
+  Register an OAuth app and return it. Options: `:name`, `:preset`,
+  `:authorize_url`, `:token_url`, `:userinfo_url`, `:client_id`,
+  `:client_secret`, `:scopes`, `:auth_params` and `:agent`; only those given
+  are sent and the server validates them (a bad one is
+  `{:error, {422, body}}`).
+
+  `:preset` names a built-in service and fills in the URLs and scopes left
+  out; without one, `:authorize_url`, `:token_url` and `:client_id` are
+  required. `:name` defaults to the preset on the server. `:scopes` is a list
+  of strings and `:auth_params` a map of extra authorize-URL parameters.
+  `:client_secret` is write-only: only `"client_secret_set"` comes back.
+  `:agent` is an agent id or slug; a key over all agents may leave it out, and
+  any agent may then use the app.
+  """
+  @spec create_oauth_provider(t(), keyword()) :: {:ok, map()} | {:error, term()}
+  def create_oauth_provider(%__MODULE__{} = client, opts \\ []) do
+    body =
+      Enum.reduce(
+        ~w(name preset authorize_url token_url userinfo_url client_id client_secret scopes
+           auth_params agent)a,
+        %{},
+        fn key, acc -> maybe_put(acc, Atom.to_string(key), Keyword.get(opts, key)) end
+      )
+
+    data(post(client, "/api/v2/oauth/providers", body))
+  end
+
+  @doc "The OAuth apps this key can see. The server takes no filters."
+  @spec list_oauth_providers(t()) :: {:ok, [map()]} | {:error, term()}
+  def list_oauth_providers(%__MODULE__{} = client),
+    do: data(get(client, "/api/v2/oauth/providers"))
+
+  @doc "One OAuth app. `\"client_secret_set\"` says whether a secret is stored."
+  @spec get_oauth_provider(t(), integer() | String.t()) :: {:ok, map()} | {:error, term()}
+  def get_oauth_provider(%__MODULE__{} = client, id),
+    do: data(get(client, "/api/v2/oauth/providers/#{segment(id)}"))
+
+  @doc """
+  Change an OAuth app and return it. Options: `:name`, `:authorize_url`,
+  `:token_url`, `:userinfo_url`, `:client_id`, `:client_secret`, `:scopes` and
+  `:auth_params`; only those given are sent. The preset and the agent cannot
+  be changed.
+
+  `:userinfo_url` is the one value that can be cleared: it is sent whenever
+  the option is present, so `userinfo_url: nil` sends null and clears it, and
+  leaving it out keeps it. The others are required on the server, so `nil`
+  leaves them alone; send `[]` or `%{}` to clear `:scopes` or `:auth_params`.
+  `:client_secret` is write-only and rotates the stored one.
+  """
+  @spec update_oauth_provider(t(), integer() | String.t(), keyword()) ::
+          {:ok, map()} | {:error, term()}
+  def update_oauth_provider(%__MODULE__{} = client, id, opts \\ []) do
+    body =
+      Enum.reduce(
+        ~w(name authorize_url token_url client_id client_secret scopes auth_params)a,
+        %{},
+        fn key, acc -> maybe_put(acc, Atom.to_string(key), Keyword.get(opts, key)) end
+      )
+
+    body =
+      if Keyword.has_key?(opts, :userinfo_url),
+        do: Map.put(body, "userinfo_url", opts[:userinfo_url]),
+        else: body
+
+    data(patch(client, "/api/v2/oauth/providers/#{segment(id)}", body))
+  end
+
+  @doc "Delete an OAuth app. Returns `:ok`."
+  @spec delete_oauth_provider(t(), integer() | String.t()) :: :ok | {:error, term()}
+  def delete_oauth_provider(%__MODULE__{} = client, id),
+    do: delete(client, "/api/v2/oauth/providers/#{segment(id)}")
+
+  # --- OAuth grants ---
+
+  @doc "The grants people made with this key's OAuth apps. The server takes no filters."
+  @spec list_oauth_grants(t()) :: {:ok, [map()]} | {:error, term()}
+  def list_oauth_grants(%__MODULE__{} = client),
+    do: data(get(client, "/api/v2/oauth/grants"))
+
+  @doc "Revoke an OAuth grant. Returns `:ok`."
+  @spec delete_oauth_grant(t(), integer() | String.t()) :: :ok | {:error, term()}
+  def delete_oauth_grant(%__MODULE__{} = client, id),
+    do: delete(client, "/api/v2/oauth/grants/#{segment(id)}")
+
+  # --- Credentials ---
+
+  @doc """
+  Create a credential (a secret tools use through the gateway without seeing
+  it) and return it. `name` is lowercase letters, digits, `-` and `_`.
+  Options: `:hosts`, `:oauth_provider`, `:kind`, `:app_id`, `:secret` and
+  `:agent`; only those given are sent and the server validates them.
+
+  `:hosts` are the only hosts the secret is ever sent to; at least one is
+  required (a `"github_app"` defaults to `api.github.com`). `:kind` is
+  `"secret"` (the default) or `"github_app"`, where `:secret` is the app's
+  private key and `:app_id` its id. `:oauth_provider` names an OAuth app to
+  use the caller's own token instead of a stored secret; otherwise `:secret`
+  is required. `:secret` is write-only: only `"secret_set"` comes back.
+  `:agent` is an agent id or slug; a key over all agents may leave it out, and
+  any agent may then use the credential.
+  """
+  @spec create_credential(t(), String.t(), keyword()) :: {:ok, map()} | {:error, term()}
+  def create_credential(%__MODULE__{} = client, name, opts \\ []) do
+    body =
+      Enum.reduce(
+        ~w(hosts oauth_provider kind app_id secret agent)a,
+        %{"name" => name},
+        fn key, acc -> maybe_put(acc, Atom.to_string(key), Keyword.get(opts, key)) end
+      )
+
+    data(post(client, "/api/v2/credentials", body))
+  end
+
+  @doc "The credentials this key can see, without their secrets. The server takes no filters."
+  @spec list_credentials(t()) :: {:ok, [map()]} | {:error, term()}
+  def list_credentials(%__MODULE__{} = client),
+    do: data(get(client, "/api/v2/credentials"))
+
+  @doc "One credential. `\"secret_set\"` says whether a secret is stored."
+  @spec get_credential(t(), integer() | String.t()) :: {:ok, map()} | {:error, term()}
+  def get_credential(%__MODULE__{} = client, id),
+    do: data(get(client, "/api/v2/credentials/#{segment(id)}"))
+
+  @doc """
+  Change a credential and return it. Options: `:hosts`, `:app_id` and
+  `:secret` (write-only; rotates the stored one); only those given are sent.
+  Nothing can be cleared: the server keeps the stored `:app_id` when it is
+  null or empty, and `:hosts` must stay non-empty.
+  """
+  @spec update_credential(t(), integer() | String.t(), keyword()) ::
+          {:ok, map()} | {:error, term()}
+  def update_credential(%__MODULE__{} = client, id, opts \\ []) do
+    body =
+      Enum.reduce(~w(hosts app_id secret)a, %{}, fn key, acc ->
+        maybe_put(acc, Atom.to_string(key), Keyword.get(opts, key))
+      end)
+
+    data(patch(client, "/api/v2/credentials/#{segment(id)}", body))
+  end
+
+  @doc "Delete a credential; every stand-in for it stops working. Returns `:ok`."
+  @spec delete_credential(t(), integer() | String.t()) :: :ok | {:error, term()}
+  def delete_credential(%__MODULE__{} = client, id),
+    do: delete(client, "/api/v2/credentials/#{segment(id)}")
+
   # --- Conversations ---
 
   def list_conversations(%__MODULE__{} = client, agent) do

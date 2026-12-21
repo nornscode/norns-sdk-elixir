@@ -178,6 +178,22 @@ NornsSdk.Client.decide_milestone(client, "pls", goal["id"], 5, true, note: "Look
 :ok = NornsSdk.Client.delete_connection(client, conn["id"])
 ```
 
+### OAuth apps and credentials
+
+```elixir
+{:ok, app} = NornsSdk.Client.create_oauth_provider(client, preset: "github", client_id: "cid", client_secret: "s3cret")
+{:ok, _} = NornsSdk.Client.update_oauth_provider(client, app["id"], userinfo_url: nil)  # null clears it; leave it out to keep it
+{:ok, apps} = NornsSdk.Client.list_oauth_providers(client)
+{:ok, grants} = NornsSdk.Client.list_oauth_grants(client)
+:ok = NornsSdk.Client.delete_oauth_grant(client, hd(grants)["id"])
+{:ok, cred} = NornsSdk.Client.create_credential(client, "stripe", hosts: ["api.stripe.com"], secret: "sk_live_...")
+{:ok, _} = NornsSdk.Client.update_credential(client, cred["id"], secret: "sk_live_new")  # secrets are write-only: only secret_set comes back
+{:ok, creds} = NornsSdk.Client.list_credentials(client)
+{:ok, _} = NornsSdk.Client.get_credential(client, cred["id"])
+:ok = NornsSdk.Client.delete_credential(client, cred["id"])
+:ok = NornsSdk.Client.delete_oauth_provider(client, app["id"])
+```
+
 ## Human-in-the-loop
 
 An agent can call the built-in `ask_human` tool to pause and ask a question.
