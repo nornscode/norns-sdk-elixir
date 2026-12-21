@@ -30,6 +30,10 @@ Needs a Norns with these features (norns PRs 118-127).
 - `Client.list_grants/2`, `create_grant/5`, `revoke_grant/3`; `list_goals/3`,
   `create_goal/6`, `get_goal/3`, `update_goal/4`, `list_goal_entries/4` and
   `decide_milestone/6`.
+- `Client.delete_subagent/3`, `restore_subagent/2`, `get_subagent_status/2`
+  and `list_subagent_runs/2`; `get_run_summary/2`, `retry_run/2` and
+  `fork_run/3`; `list_tools/1` and `tools_health/2` (these last three return
+  the whole body, `meta` included).
 
 ### Changed
 - Runs can be `"superseded"`. `wait: true` follows a superseded run to the

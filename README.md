@@ -142,6 +142,20 @@ The Agents themselves (create, archive, restore, definition history). Results ar
 {:ok, %{"restored" => _, "skipped" => _}} = NornsSdk.Client.restore_agent_record(client, "pls")
 ```
 
+### Subagents, runs and tools
+
+```elixir
+:ok = NornsSdk.Client.delete_subagent(client, 7, force: true)  # 409 with an active run without force
+{:ok, _} = NornsSdk.Client.restore_subagent(client, 7)
+{:ok, _} = NornsSdk.Client.get_subagent_status(client, 7)
+{:ok, runs} = NornsSdk.Client.list_subagent_runs(client, 7)
+{:ok, _} = NornsSdk.Client.get_run_summary(client, run_id)
+{:ok, %{"run_id" => _}} = NornsSdk.Client.retry_run(client, run_id)
+{:ok, %{"run_id" => _, "subagent_id" => _}} = NornsSdk.Client.fork_run(client, run_id, step: 2, message: "again")
+{:ok, %{"data" => tools, "meta" => meta}} = NornsSdk.Client.list_tools(client)
+{:ok, %{"data" => rows}} = NornsSdk.Client.tools_health(client, days: 30, subagent_id: 7)
+```
+
 ### Grants and goals
 
 ```elixir

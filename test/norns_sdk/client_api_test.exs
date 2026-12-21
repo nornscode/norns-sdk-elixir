@@ -359,4 +359,122 @@ defmodule NornsSdk.ClientApiTest do
       assert_received {:request, "GET", "/api/v2/agents/my%20agent/versions", nil}
     end
   end
+
+  describe "subagent lifecycle" do
+    test "delete_subagent sends no query by default" do
+      c = client(fn _ -> {204, nil} end)
+      assert :ok = Client.delete_subagent(c, 7)
+      assert_received {:request, "DELETE", "/api/v2/subagents/7", nil}
+    end
+
+    test "delete_subagent with force: true" do
+      c = client(fn _ -> {204, nil} end)
+      assert :ok = Client.delete_subagent(c, 7, force: true)
+      assert_received {:request, "DELETE", "/api/v2/subagents/7?force=true", nil}
+    end
+
+    test "delete_subagent 409 with an active run" do
+      c = client(fn _ -> {409, %{"error" => "active run"}} end)
+      assert {:error, {409, %{"error" => _}}} = Client.delete_subagent(c, 7)
+    end
+
+    test "restore_subagent posts an empty body and unwraps data" do
+      c = client(fn _ -> {200, %{"data" => %{"id" => 7}}} end)
+      assert {:ok, %{"id" => 7}} = Client.restore_subagent(c, 7)
+      assert_received {:request, "POST", "/api/v2/subagents/7/restore", %{}}
+    end
+
+    test "restore_subagent 409 when the name is taken" do
+      c = client(fn _ -> {409, %{"error" => "taken"}} end)
+      assert {:error, {409, _}} = Client.restore_subagent(c, 7)
+    end
+
+    test "get_subagent_status" do
+      c = client(fn _ -> {200, %{"data" => %{"status" => "stopped", "subagent_id" => 7}}} end)
+      assert {:ok, %{"status" => "stopped"}} = Client.get_subagent_status(c, 7)
+      assert_received {:request, "GET", "/api/v2/subagents/7/status", nil}
+    end
+
+    test "list_subagent_runs" do
+      c = client(fn _ -> {200, %{"data" => [%{"id" => 1}, %{"id" => 2}]}} end)
+      assert {:ok, [%{"id" => 1}, %{"id" => 2}]} = Client.list_subagent_runs(c, "a b")
+      assert_received {:request, "GET", "/api/v2/subagents/a%20b/runs", nil}
+    end
+  end
+
+  describe "run summary, retry and fork" do
+    test "get_run_summary unwraps data" do
+      c = client(fn _ -> {200, %{"data" => %{"steps" => 3}}} end)
+      assert {:ok, %{"steps" => 3}} = Client.get_run_summary(c, 5)
+      assert_received {:request, "GET", "/api/v2/runs/5/summary", nil}
+    end
+
+    test "retry_run returns the accepted body" do
+      c = client(fn _ -> {202, %{"status" => "accepted", "run_id" => 9}} end)
+      assert {:ok, %{"status" => "accepted", "run_id" => 9}} = Client.retry_run(c, 5)
+      assert_received {:request, "POST", "/api/v2/runs/5/retry", %{}}
+    end
+
+    test "retry_run 409 and 422" do
+      c = client(fn _ -> {409, %{"error" => "run is still in progress"}} end)
+      assert {:error, {409, _}} = Client.retry_run(c, 5)
+      c = client(fn _ -> {422, %{"error" => "no user_message"}} end)
+      assert {:error, {422, _}} = Client.retry_run(c, 5)
+    end
+
+    test "fork_run with no options posts an empty body" do
+      resp = %{"status" => "accepted", "run_id" => 9, "subagent_id" => 3, "data" => %{"id" => 9}}
+      c = client(fn _ -> {201, resp} end)
+      assert {:ok, ^resp} = Client.fork_run(c, 5)
+      assert_received {:request, "POST", "/api/v2/runs/5/fork", %{}}
+    end
+
+    test "fork_run sends only the options given" do
+      c = client(fn _ -> {201, %{"status" => "accepted", "run_id" => 9}} end)
+
+      assert {:ok, %{"run_id" => 9}} =
+               Client.fork_run(c, 5, step: 2, message: "again", model: "m")
+
+      assert_received {:request, "POST", "/api/v2/runs/5/fork",
+                       %{"step" => 2, "message" => "again", "model" => "m"} = body}
+
+      refute Map.has_key?(body, "system_prompt")
+    end
+
+    test "fork_run 422" do
+      c = client(fn _ -> {422, %{"error" => "bad step"}} end)
+      assert {:error, {422, %{"error" => "bad step"}}} = Client.fork_run(c, 5, step: 99)
+    end
+  end
+
+  describe "tools" do
+    test "list_tools returns the whole body, meta included" do
+      body = %{"data" => [], "meta" => %{"workers_connected" => 0, "llm_available" => false}}
+      c = client(fn _ -> {200, body} end)
+      assert {:ok, ^body} = Client.list_tools(c)
+      assert_received {:request, "GET", "/api/v2/tools", nil}
+    end
+
+    test "tools_health with nothing given hits the bare path" do
+      body = %{"data" => [%{"name" => "t"}], "meta" => %{"days" => 7}}
+      c = client(fn _ -> {200, body} end)
+      assert {:ok, ^body} = Client.tools_health(c)
+      assert_received {:request, "GET", "/api/v2/tools/health", nil}
+    end
+
+    test "tools_health sends days and subagent_id when given" do
+      c = client(fn _ -> {200, %{"data" => [], "meta" => %{"days" => 30}}} end)
+
+      assert {:ok, %{"meta" => %{"days" => 30}}} =
+               Client.tools_health(c, days: 30, subagent_id: 4)
+
+      assert_received {:request, "GET", "/api/v2/tools/health?days=30&subagent_id=4", nil}
+    end
+
+    test "tools_health with only subagent_id" do
+      c = client(fn _ -> {200, %{"data" => [], "meta" => %{"days" => 7}}} end)
+      assert {:ok, _} = Client.tools_health(c, subagent_id: 4)
+      assert_received {:request, "GET", "/api/v2/tools/health?subagent_id=4", nil}
+    end
+  end
 end
