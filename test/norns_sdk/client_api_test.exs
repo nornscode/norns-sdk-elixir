@@ -176,6 +176,94 @@ defmodule NornsSdk.ClientApiTest do
              body["subagents"]
   end
 
+  test "grants: list, create and revoke" do
+    c = client(fn _ -> {200, %{"data" => %{"incoming" => [], "outgoing" => []}}} end)
+
+    assert {:ok, %{"incoming" => []}} = Client.list_grants(c, "pls")
+    assert_received {:request, "GET", "/api/v2/agents/pls/grants", nil}
+
+    assert {:ok, _} =
+             Client.create_grant(c, "pls", "sales", "support", expires_at: "2027-01-01T00:00:00Z")
+
+    assert_received {:request, "POST", "/api/v2/agents/pls/grants",
+                     %{
+                       "from" => "sales",
+                       "door" => "support",
+                       "expires_at" => "2027-01-01T00:00:00Z"
+                     }}
+
+    assert {:ok, _} = Client.create_grant(c, "pls", "sales", "support")
+    assert_received {:request, "POST", "/api/v2/agents/pls/grants", body}
+    assert body == %{"from" => "sales", "door" => "support"}
+
+    assert :ok = Client.revoke_grant(c, "pls", 9)
+    assert_received {:request, "DELETE", "/api/v2/agents/pls/grants/9", nil}
+  end
+
+  test "revoke_grant returns the error of a refused request" do
+    c = client(fn _ -> {404, %{"error" => "not_found"}} end)
+    assert {:error, {404, %{"error" => "not_found"}}} = Client.revoke_grant(c, "pls", 9)
+  end
+
+  test "goals: list, get, create and update" do
+    c = client(fn _ -> {200, %{"data" => [%{"id" => 3}]}} end)
+
+    assert {:ok, [%{"id" => 3}]} = Client.list_goals(c, "pls")
+    assert_received {:request, "GET", "/api/v2/agents/pls/goals", nil}
+
+    assert {:ok, _} = Client.list_goals(c, "pls", status: "active,paused")
+    assert_received {:request, "GET", "/api/v2/agents/pls/goals?status=active%2Cpaused", nil}
+
+    assert {:ok, _} = Client.get_goal(c, "pls", 3)
+    assert_received {:request, "GET", "/api/v2/agents/pls/goals/3", nil}
+
+    assert {:ok, _} =
+             Client.create_goal(c, "pls", "growth", "Reach 1,000", "1,000 followers",
+               budget_usd: 150,
+               milestones: [%{"title" => "First 100", "check" => "followers >= 100"}]
+             )
+
+    assert_received {:request, "POST", "/api/v2/agents/pls/goals", body}
+
+    assert body == %{
+             "subagent" => "growth",
+             "title" => "Reach 1,000",
+             "target" => "1,000 followers",
+             "budget_usd" => 150,
+             "milestones" => [%{"title" => "First 100", "check" => "followers >= 100"}]
+           }
+
+    assert {:ok, _} = Client.update_goal(c, "pls", 3, status: "paused", checker: "")
+    assert_received {:request, "PATCH", "/api/v2/agents/pls/goals/3", body}
+    assert body == %{"status" => "paused", "checker" => ""}
+  end
+
+  test "list_goal_entries sends kind, limit and before_id as query params" do
+    c = client(fn _ -> {200, %{"data" => [%{"id" => 8}]}} end)
+
+    assert {:ok, [%{"id" => 8}]} = Client.list_goal_entries(c, "pls", 3)
+    assert_received {:request, "GET", "/api/v2/agents/pls/goals/3/entries", nil}
+
+    assert {:ok, _} =
+             Client.list_goal_entries(c, "pls", 3, kind: "note", limit: 10, before_id: 50)
+
+    assert_received {:request, "GET",
+                     "/api/v2/agents/pls/goals/3/entries?kind=note&limit=10&before_id=50", nil}
+  end
+
+  test "decide_milestone posts approve and an optional note" do
+    c = client(fn _ -> {200, %{"data" => %{"id" => 5, "status" => "done"}}} end)
+
+    assert {:ok, %{"status" => "done"}} = Client.decide_milestone(c, "pls", 3, 5, true)
+
+    assert_received {:request, "POST", "/api/v2/agents/pls/goals/3/milestones/5/decide", body}
+    assert body == %{"approve" => true}
+
+    assert {:ok, _} = Client.decide_milestone(c, "pls", 3, 5, false, note: "Needs evidence")
+    assert_received {:request, "POST", "/api/v2/agents/pls/goals/3/milestones/5/decide", body}
+    assert body == %{"approve" => false, "note" => "Needs evidence"}
+  end
+
   defp run(id, status, extra \\ []) do
     Map.merge(
       %{

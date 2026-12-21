@@ -24,6 +24,10 @@ Needs a Norns with these features (norns PRs 118-127).
 - `RunResponse`: `superseded_by_run_id`, `origin_run_id`, `origin`, `caller`
   and `outcomes`. `Client.new/2` takes `req_options:`.
 
+- `Client.list_grants/2`, `create_grant/5`, `revoke_grant/3`; `list_goals/3`,
+  `create_goal/6`, `get_goal/3`, `update_goal/4`, `list_goal_entries/4` and
+  `decide_milestone/6`.
+
 ### Changed
 - Runs can be `"superseded"`. `wait: true` follows a superseded run to the
   run that answers; `MessageResult.superseded?/1` is an interrupted run

@@ -128,6 +128,15 @@ NornsSdk.Client.spend(client, "pls")        # this hour's and today's spend agai
 
 `define/4` pushes the whole definition as the Agent's next version and archives subagents an earlier push declared and this one leaves out. A worker does it on start with `definition: [agent: "pls", channels: ...]`. Over a spend cap, the run fails with `budget_exceeded` and the Agent pauses until the hour or day ends. Setting caps needs a key over every Agent.
 
+### Grants and goals
+
+```elixir
+NornsSdk.Client.create_grant(client, "pls", "sales", "support")  # sales may ask pls at "support"
+{:ok, goal} = NornsSdk.Client.create_goal(client, "pls", "growth", "Reach 1,000", "1,000 followers")
+NornsSdk.Client.list_goal_entries(client, "pls", goal["id"], kind: "note", limit: 10)
+NornsSdk.Client.decide_milestone(client, "pls", goal["id"], 5, true, note: "Looks good")
+```
+
 ## Human-in-the-loop
 
 An agent can call the built-in `ask_human` tool to pause and ask a question.
