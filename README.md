@@ -220,6 +220,17 @@ hook["secret"]  # the signing secret appears in this response only: store it now
 {:ok, _} = NornsSdk.Client.cancel_run_group(client, "support", group["id"])  # idempotent
 ```
 
+### Creator keys
+
+```elixir
+{:ok, key} = NornsSdk.Client.create_creator_key(client, "user-42")  # needs mints_creator_keys
+key["token"]  # returned by create and rotate only: store it now
+{:ok, keys} = NornsSdk.Client.list_creator_keys(client)  # no tokens
+{:ok, key} = NornsSdk.Client.rotate_creator_key(client, "user-42")  # a new token; the key keeps its agents
+:ok = NornsSdk.Client.delete_creator_key(client, "user-42")  # a key this one did not make is {:error, {404, _}}
+{:ok, key} = NornsSdk.Client.rotate_key(client, "ci")  # admin: a key over all agents only
+```
+
 ### Triggers, events and hooks
 
 ```elixir

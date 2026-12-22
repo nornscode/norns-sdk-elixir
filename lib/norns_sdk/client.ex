@@ -1447,6 +1447,66 @@ defmodule NornsSdk.Client do
   def delete_key(%__MODULE__{} = client, name),
     do: delete(client, "/api/v2/keys/#{key_segment(name)}")
 
+  @doc """
+  Replace a key by name and return it: `"name"`, `"scope"`, `"inserted_at"`
+  and a new `"token"`. The `"token"` is in this response only, so save it
+  now. Admin: only a key over every agent may call this, any other key gets
+  `{:error, {403, body}}`; an unknown name is `{:error, {404, body}}`.
+
+  The name is sent as one path segment, so a `/` in it is percent-encoded.
+  Raises `ArgumentError` for `""`, `"."` and `".."`.
+  """
+  @spec rotate_key(t(), String.t()) :: {:ok, map()} | {:error, term()}
+  def rotate_key(%__MODULE__{} = client, name),
+    do: data(post(client, "/api/v2/keys/#{key_segment(name)}/rotate", %{}))
+
+  # --- Creator keys ---
+  # For an app that makes a key for each of its users. Only a key with
+  # `mints_creator_keys` may call these, any other key gets
+  # `{:error, {403, body}}`. A creator key is over the agents it creates
+  # (`"agents" => "created"`) and is addressed by name. An app sees and
+  # changes only the keys it made: any other name is `{:error, {404, body}}`.
+
+  @doc """
+  Make a creator key named `name` and return it: `"name"`, `"scope"`,
+  `"inserted_at"` and `"token"`. The `"token"` is in this response only: the
+  server keeps just a hash and `list_creator_keys/1` never includes it, so
+  save it now. An invalid or duplicate `name` is `{:error, {422, body}}`.
+  """
+  @spec create_creator_key(t(), String.t()) :: {:ok, map()} | {:error, term()}
+  def create_creator_key(%__MODULE__{} = client, name),
+    do: data(post(client, "/api/v2/creator_keys", %{"name" => name}))
+
+  @doc """
+  The creator keys this key made, each with `"name"`, `"scope"` and
+  `"inserted_at"`. Tokens are never included.
+  """
+  @spec list_creator_keys(t()) :: {:ok, [map()]} | {:error, term()}
+  def list_creator_keys(%__MODULE__{} = client),
+    do: data(get(client, "/api/v2/creator_keys"))
+
+  @doc """
+  Revoke a creator key by name. Returns `:ok`. Its agents stay, for the
+  account's admin keys to manage.
+
+  The name is sent as one path segment, so a `/` in it is percent-encoded.
+  Raises `ArgumentError` for `""`, `"."` and `".."`.
+  """
+  @spec delete_creator_key(t(), String.t()) :: :ok | {:error, term()}
+  def delete_creator_key(%__MODULE__{} = client, name),
+    do: delete(client, "/api/v2/creator_keys/#{key_segment(name)}")
+
+  @doc """
+  Replace a creator key by name and return it, with a new `"token"` that is
+  in this response only, so save it now. The key keeps its agents.
+
+  The name is sent as one path segment, so a `/` in it is percent-encoded.
+  Raises `ArgumentError` for `""`, `"."` and `".."`.
+  """
+  @spec rotate_creator_key(t(), String.t()) :: {:ok, map()} | {:error, term()}
+  def rotate_creator_key(%__MODULE__{} = client, name),
+    do: data(post(client, "/api/v2/creator_keys/#{key_segment(name)}/rotate", %{}))
+
   # --- Workers ---
 
   @doc """

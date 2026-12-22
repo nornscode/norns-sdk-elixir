@@ -1419,6 +1419,70 @@ defmodule NornsSdk.ClientApiTest do
       refute_received {:request, _, _, _}
     end
 
+    test "rotate_key posts to the named route and returns the new token" do
+      c = client(fn _ -> {200, %{"data" => %{"name" => "ci", "token" => "nrn_new"}}} end)
+      assert {:ok, %{"name" => "ci", "token" => "nrn_new"}} = Client.rotate_key(c, "my key/1")
+      assert_received {:request, "POST", "/api/v2/keys/my%20key%2F1/rotate", body}
+      assert body == %{}
+
+      c = client(fn _ -> {404, %{"error" => "not found"}} end)
+      assert {:error, {404, _}} = Client.rotate_key(c, "nope")
+      c = client(fn _ -> {403, %{"error" => "forbidden"}} end)
+      assert {:error, {403, _}} = Client.rotate_key(c, "ci")
+      assert_raise ArgumentError, fn -> Client.rotate_key(c, "..") end
+    end
+
+    test "create_creator_key sends the name and returns the token" do
+      scope = %{"kind" => "api", "agents" => "created"}
+      body = %{"data" => %{"name" => "u1", "scope" => scope, "token" => "nrn_x"}}
+      c = client(fn _ -> {201, body} end)
+
+      assert {:ok, %{"name" => "u1", "token" => "nrn_x", "scope" => ^scope}} =
+               Client.create_creator_key(c, "u1")
+
+      assert_received {:request, "POST", "/api/v2/creator_keys", body}
+      assert body == %{"name" => "u1"}
+
+      c = client(fn _ -> {422, %{"error" => %{"name" => ["has already been taken"]}}} end)
+      assert {:error, {422, _}} = Client.create_creator_key(c, "u1")
+      c = client(fn _ -> {403, %{"error" => "forbidden", "reason" => "no"}} end)
+      assert {:error, {403, %{"error" => "forbidden"}}} = Client.create_creator_key(c, "u1")
+    end
+
+    test "list_creator_keys unwraps data" do
+      c = client(fn _ -> {200, %{"data" => [%{"name" => "u1"}]}} end)
+      assert {:ok, [%{"name" => "u1"}]} = Client.list_creator_keys(c)
+      assert_received {:request, "GET", "/api/v2/creator_keys", nil}
+
+      c = client(fn _ -> {403, %{"error" => "forbidden"}} end)
+      assert {:error, {403, _}} = Client.list_creator_keys(c)
+    end
+
+    test "delete_creator_key encodes the name and returns :ok" do
+      c = client(fn _ -> {204, nil} end)
+      assert :ok = Client.delete_creator_key(c, "u 1/a")
+      assert_received {:request, "DELETE", "/api/v2/creator_keys/u%201%2Fa", nil}
+      assert_raise ArgumentError, fn -> Client.delete_creator_key(c, "") end
+
+      c = client(fn _ -> {404, %{"error" => "not found"}} end)
+      assert {:error, {404, _}} = Client.delete_creator_key(c, "nope")
+      c = client(fn _ -> {403, %{"error" => "forbidden"}} end)
+      assert {:error, {403, _}} = Client.delete_creator_key(c, "u1")
+    end
+
+    test "rotate_creator_key posts to the named route and returns the new token" do
+      c = client(fn _ -> {200, %{"data" => %{"name" => "u1", "token" => "nrn_new"}}} end)
+      assert {:ok, %{"token" => "nrn_new"}} = Client.rotate_creator_key(c, "u 1")
+      assert_received {:request, "POST", "/api/v2/creator_keys/u%201/rotate", body}
+      assert body == %{}
+      assert_raise ArgumentError, fn -> Client.rotate_creator_key(c, "..") end
+
+      c = client(fn _ -> {404, %{"error" => "not found"}} end)
+      assert {:error, {404, _}} = Client.rotate_creator_key(c, "nope")
+      c = client(fn _ -> {403, %{"error" => "forbidden"}} end)
+      assert {:error, {403, _}} = Client.rotate_creator_key(c, "u1")
+    end
+
     test "list_workers unwraps data and passes a 403 through" do
       c = client(fn _ -> {200, %{"data" => [%{"worker_id" => "w1"}]}} end)
       assert {:ok, [%{"worker_id" => "w1"}]} = Client.list_workers(c)
