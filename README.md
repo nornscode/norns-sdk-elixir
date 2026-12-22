@@ -209,6 +209,17 @@ hook["secret"]  # the signing secret appears in this response only: store it now
 {:ok, %{"stand_ins" => tokens}} = NornsSdk.Client.stand_ins(client, "support", ["stripe"], person: "alice")
 ```
 
+### Run groups
+
+```elixir
+{:ok, group} = NornsSdk.Client.create_run_group(client, "support", name: "nightly", budget_usd: 5)
+{:ok, _} = NornsSdk.Client.update_run_group(client, "support", group["id"], budget_usd: nil)  # nil removes the cap
+{:ok, runs} = NornsSdk.Client.list_run_group_runs(client, "support", group["id"], status: "completed", limit: 50)  # default 100, max 500
+{:ok, groups} = NornsSdk.Client.list_run_groups(client, "support", status: "open")
+{:ok, _} = NornsSdk.Client.close_run_group(client, "support", group["id"])  # idempotent
+{:ok, _} = NornsSdk.Client.cancel_run_group(client, "support", group["id"])  # idempotent
+```
+
 ### Triggers, events and hooks
 
 ```elixir

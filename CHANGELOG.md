@@ -30,6 +30,9 @@ Needs a Norns with these features (norns PRs 118-127).
 - `Client.list_grants/2`, `create_grant/5`, `revoke_grant/3`; `list_goals/3`,
   `create_goal/6`, `get_goal/3`, `update_goal/4`, `list_goal_entries/4` and
   `decide_milestone/6`.
+- `Client.list_run_groups/3`, `create_run_group/3`, `get_run_group/3`,
+  `update_run_group/4` (`nil` clears `name:` and `budget_usd:`),
+  `list_run_group_runs/4`, `close_run_group/3` and `cancel_run_group/3`.
 - `Client.delete_subagent/3`, `restore_subagent/2`, `get_subagent_status/2`
   and `list_subagent_runs/2`; `get_run_summary/2`, `retry_run/2` and
   `fork_run/3`; `list_tools/1` and `tools_health/2` (these last three return
