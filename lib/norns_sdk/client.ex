@@ -1237,6 +1237,99 @@ defmodule NornsSdk.Client do
   def delete_hook(%__MODULE__{} = client, id),
     do: delete(client, "/api/v2/hooks/#{segment(id)}")
 
+  # --- Run groups ---
+  # A run group collects an agent's runs under one optional spend budget.
+  # Create, get, update, close and cancel return the group plus `"runs"`
+  # (counts by status), `"spent_usd"` and `"unpriced"`; the list returns plain
+  # groups. An unknown agent or group (or a non-integer group id) is
+  # `{:error, {404, body}}`.
+
+  @doc """
+  The agent's run groups. Option: `:status`, sent only when given; a status
+  the server does not know is ignored, so every group comes back.
+  """
+  @spec list_run_groups(t(), integer() | String.t(), keyword()) ::
+          {:ok, [map()]} | {:error, term()}
+  def list_run_groups(%__MODULE__{} = client, agent, opts \\ []) do
+    query = maybe_query([], :status, Keyword.get(opts, :status))
+    data(get(client, "/api/v2/agents/#{segment(agent)}/groups" <> query_string(query)))
+  end
+
+  @doc """
+  Create a run group for an agent and return it. Options: `:name` (up to 200
+  characters), `:budget_usd` (above 0) and `:metadata` (a map); only those
+  given are sent. A budget that is not above 0 or a name that is too long is
+  `{:error, {422, body}}`.
+  """
+  @spec create_run_group(t(), integer() | String.t(), keyword()) ::
+          {:ok, map()} | {:error, term()}
+  def create_run_group(%__MODULE__{} = client, agent, opts \\ []) do
+    body =
+      Enum.reduce(~w(name budget_usd metadata)a, %{}, fn key, acc ->
+        maybe_put(acc, Atom.to_string(key), Keyword.get(opts, key))
+      end)
+
+    data(post(client, "/api/v2/agents/#{segment(agent)}/groups", body))
+  end
+
+  @doc "One run group, with its run counts by status, spent USD and unpriced runs."
+  @spec get_run_group(t(), integer() | String.t(), integer() | String.t()) ::
+          {:ok, map()} | {:error, term()}
+  def get_run_group(%__MODULE__{} = client, agent, group_id),
+    do: data(get(client, "/api/v2/agents/#{segment(agent)}/groups/#{segment(group_id)}"))
+
+  @doc """
+  Change a run group and return it. Options: `:name`, `:budget_usd` and
+  `:metadata`. Each is sent whenever the option is present, even as `nil`:
+  `name: nil` clears the name and `budget_usd: nil` removes the spend cap,
+  while leaving an option out keeps the value. A budget that is not above 0
+  or a name over 200 characters is `{:error, {422, body}}`.
+  """
+  @spec update_run_group(t(), integer() | String.t(), integer() | String.t(), keyword()) ::
+          {:ok, map()} | {:error, term()}
+  def update_run_group(%__MODULE__{} = client, agent, group_id, opts \\ []) do
+    body =
+      Enum.reduce(~w(name budget_usd metadata)a, %{}, fn key, acc ->
+        if Keyword.has_key?(opts, key),
+          do: Map.put(acc, Atom.to_string(key), opts[key]),
+          else: acc
+      end)
+
+    data(patch(client, "/api/v2/agents/#{segment(agent)}/groups/#{segment(group_id)}", body))
+  end
+
+  @doc """
+  The runs in a run group. Options: `:status` and `:limit`, sent only when
+  given. The server returns 100 runs by default and at most 500.
+  """
+  @spec list_run_group_runs(t(), integer() | String.t(), integer() | String.t(), keyword()) ::
+          {:ok, [map()]} | {:error, term()}
+  def list_run_group_runs(%__MODULE__{} = client, agent, group_id, opts \\ []) do
+    query =
+      []
+      |> maybe_query(:status, Keyword.get(opts, :status))
+      |> maybe_query(:limit, Keyword.get(opts, :limit))
+
+    data(
+      get(
+        client,
+        "/api/v2/agents/#{segment(agent)}/groups/#{segment(group_id)}/runs" <> query_string(query)
+      )
+    )
+  end
+
+  @doc "Close a run group (no new runs join it) and return it. Closing a closed group is fine."
+  @spec close_run_group(t(), integer() | String.t(), integer() | String.t()) ::
+          {:ok, map()} | {:error, term()}
+  def close_run_group(%__MODULE__{} = client, agent, group_id),
+    do: data(post(client, "/api/v2/agents/#{segment(agent)}/groups/#{segment(group_id)}/close", %{}))
+
+  @doc "Cancel a run group and return it. Cancelling a cancelled group is fine."
+  @spec cancel_run_group(t(), integer() | String.t(), integer() | String.t()) ::
+          {:ok, map()} | {:error, term()}
+  def cancel_run_group(%__MODULE__{} = client, agent, group_id),
+    do: data(post(client, "/api/v2/agents/#{segment(agent)}/groups/#{segment(group_id)}/cancel", %{}))
+
   # --- Sessions ---
   # A session is one conversation with an agent: its messages and runs.
 

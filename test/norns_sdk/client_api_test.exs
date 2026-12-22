@@ -1541,4 +1541,80 @@ defmodule NornsSdk.ClientApiTest do
       assert {:error, {404, _}} = Client.wake_serverless_worker(c, 99)
     end
   end
+
+  describe "run groups" do
+    test "list_run_groups sends status only when given" do
+      c = client(fn _ -> {200, %{"data" => [%{"id" => 1}]}} end)
+      assert {:ok, [%{"id" => 1}]} = Client.list_run_groups(c, "my agent")
+      assert_received {:request, "GET", "/api/v2/agents/my%20agent/groups", nil}
+
+      assert {:ok, _} = Client.list_run_groups(c, 3, status: "open")
+      assert_received {:request, "GET", "/api/v2/agents/3/groups?status=open", nil}
+    end
+
+    test "create_run_group sends only what is given" do
+      c = client(fn _ -> {201, %{"data" => %{"id" => 5, "runs" => %{}}}} end)
+      assert {:ok, %{"id" => 5}} = Client.create_run_group(c, "bot")
+      assert_received {:request, "POST", "/api/v2/agents/bot/groups", body}
+      assert body == %{}
+
+      assert {:ok, _} =
+               Client.create_run_group(c, "bot", name: "batch", budget_usd: 5, metadata: %{"a" => 1})
+
+      assert_received {:request, "POST", "/api/v2/agents/bot/groups", body}
+      assert body == %{"name" => "batch", "budget_usd" => 5, "metadata" => %{"a" => 1}}
+    end
+
+    test "create_run_group returns a 422" do
+      c = client(fn _ -> {422, %{"error" => "budget_usd must be above 0"}} end)
+      assert {:error, {422, _}} = Client.create_run_group(c, "bot", budget_usd: 0)
+    end
+
+    test "get_run_group returns the group and a 404" do
+      c = client(fn _ -> {200, %{"data" => %{"id" => 5, "spent_usd" => "0.10"}}} end)
+      assert {:ok, %{"spent_usd" => "0.10"}} = Client.get_run_group(c, "bot", 5)
+      assert_received {:request, "GET", "/api/v2/agents/bot/groups/5", nil}
+
+      c = client(fn _ -> {404, %{"error" => "not found"}} end)
+      assert {:error, {404, _}} = Client.get_run_group(c, "bot", "abc")
+    end
+
+    test "update_run_group sends only the options given" do
+      c = client(fn _ -> {200, %{"data" => %{"id" => 5}}} end)
+      assert {:ok, %{"id" => 5}} = Client.update_run_group(c, "bot", 5, name: "renamed")
+      assert_received {:request, "PATCH", "/api/v2/agents/bot/groups/5", body}
+      assert body == %{"name" => "renamed"}
+    end
+
+    test "update_run_group sends nil values" do
+      c = client(fn _ -> {200, %{"data" => %{"id" => 5}}} end)
+      assert {:ok, _} = Client.update_run_group(c, "bot", 5, name: nil, budget_usd: nil)
+      assert_received {:request, "PATCH", "/api/v2/agents/bot/groups/5", body}
+      assert body == %{"name" => nil, "budget_usd" => nil}
+    end
+
+    test "list_run_group_runs sends status and limit only when given" do
+      c = client(fn _ -> {200, %{"data" => [%{"id" => 9}]}} end)
+      assert {:ok, [%{"id" => 9}]} = Client.list_run_group_runs(c, "bot", 5)
+      assert_received {:request, "GET", "/api/v2/agents/bot/groups/5/runs", nil}
+
+      assert {:ok, _} = Client.list_run_group_runs(c, "bot", 5, status: "completed", limit: 50)
+      assert_received {:request, "GET", "/api/v2/agents/bot/groups/5/runs?status=completed&limit=50", nil}
+    end
+
+    test "close_run_group posts to close" do
+      c = client(fn _ -> {200, %{"data" => %{"id" => 5, "status" => "closed"}}} end)
+      assert {:ok, %{"status" => "closed"}} = Client.close_run_group(c, "bot", 5)
+      assert_received {:request, "POST", "/api/v2/agents/bot/groups/5/close", _}
+    end
+
+    test "cancel_run_group posts to cancel" do
+      c = client(fn _ -> {200, %{"data" => %{"id" => 5, "status" => "cancelled"}}} end)
+      assert {:ok, %{"status" => "cancelled"}} = Client.cancel_run_group(c, "bot", 5)
+      assert_received {:request, "POST", "/api/v2/agents/bot/groups/5/cancel", _}
+
+      c = client(fn _ -> {404, %{"error" => "not found"}} end)
+      assert {:error, {404, _}} = Client.cancel_run_group(c, "nope", 5)
+    end
+  end
 end
