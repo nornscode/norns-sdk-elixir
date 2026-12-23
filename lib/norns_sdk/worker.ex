@@ -53,7 +53,11 @@ defmodule NornsSdk.Worker do
     # Create or update the agent on the server so code changes are always
     # picked up: as one Agent's whole definition with `definition:`, else on
     # its own.
-    client = NornsSdk.Client.new(url, api_key: api_key)
+    client =
+      NornsSdk.Client.new(url,
+        api_key: api_key,
+        req_options: Keyword.get(opts, :req_options, [])
+      )
 
     case Keyword.get(opts, :definition) do
       nil ->
@@ -87,7 +91,9 @@ defmodule NornsSdk.Worker do
       history: NornsSdk.History.new()
     }
 
-    {:ok, state, {:connect, ws_url}}
+    new_socket()
+    |> assign(state)
+    |> connect([uri: ws_url] ++ Keyword.get(opts, :connect_options, []))
   end
 
   defp log_definition(slug, {:ok, %{"changed" => true} = data}),
@@ -180,7 +186,7 @@ defmodule NornsSdk.Worker do
   @impl true
   def handle_disconnect(_reason, socket) do
     Logger.warning("Disconnected from Norns, reconnecting...")
-    {:reconnect, socket}
+    reconnect(socket)
   end
 
   # --- LLM Execution ---
