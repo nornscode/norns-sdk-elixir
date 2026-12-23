@@ -2,6 +2,12 @@
 
 All notable changes to `norns_sdk` are documented in this file.
 
+## [Unreleased]
+
+### Fixed
+- The worker and `Client.stream/4` never connected: both failed on start with
+  a bad return value. The worker now also reconnects after a disconnect.
+
 ## [0.6.0] - unreleased
 
 Needs a Norns with these features (norns PRs 118-127).

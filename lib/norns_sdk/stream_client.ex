@@ -46,6 +46,8 @@ defmodule NornsSdk.StreamClient do
     * `:api_key` — bearer token for the socket connection.
   """
   def start_link(opts) do
+    # The caller, not the stream's own process, which is what init/1 runs in.
+    opts = Keyword.put_new(opts, :subscriber, self())
     Slipstream.start_link(__MODULE__, opts)
   end
 
@@ -54,7 +56,7 @@ defmodule NornsSdk.StreamClient do
     base_url = Keyword.fetch!(opts, :base_url)
     agent_id = Keyword.fetch!(opts, :agent_id)
     run_id = Keyword.fetch!(opts, :run_id)
-    subscriber = Keyword.get(opts, :subscriber, self())
+    subscriber = Keyword.fetch!(opts, :subscriber)
     api_key = Keyword.get(opts, :api_key, "")
 
     # Stop cleanly if the subscriber goes away so we don't leak the socket.
@@ -74,7 +76,9 @@ defmodule NornsSdk.StreamClient do
       monitor_ref: monitor_ref
     }
 
-    {:ok, state, {:connect, ws_url}}
+    new_socket()
+    |> assign(state)
+    |> connect([uri: ws_url] ++ Keyword.get(opts, :connect_options, []))
   end
 
   @impl Slipstream
