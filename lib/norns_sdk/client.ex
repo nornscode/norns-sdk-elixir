@@ -1507,6 +1507,42 @@ defmodule NornsSdk.Client do
   def rotate_creator_key(%__MODULE__{} = client, name),
     do: data(post(client, "/api/v2/creator_keys/#{key_segment(name)}/rotate", %{}))
 
+  @doc """
+  One creator key this key made, by name: `"name"`, `"scope"`, `"inserted_at"`,
+  `"spend_caps"` and `"spend"`, which is keyed by window, each
+  `%{"spent_usd" => ..., "resets_at" => ...}`. Dollars are decimal strings.
+  A key this one did not make is `{:error, {404, body}}`.
+
+  The name is sent as one path segment, so a `/` in it is percent-encoded.
+  Raises `ArgumentError` for `""`, `"."` and `".."`.
+  """
+  @spec get_creator_key(t(), String.t()) :: {:ok, map()} | {:error, term()}
+  def get_creator_key(%__MODULE__{} = client, name),
+    do: data(get(client, "/api/v2/creator_keys/#{key_segment(name)}"))
+
+  @doc """
+  Change a creator key's spend caps, by name, and return it as
+  `get_creator_key/2` does. `spend_caps` is required: `hourly_usd:` and
+  `daily_usd:` in dollars (a number or decimal string; `nil` removes the cap,
+  and one left out is unchanged). A `daily_usd:` over the minting key's
+  `minted_daily_cap_usd`, or no caps at all, is `{:error, {422, body}}`. A key
+  this one did not make is `{:error, {404, body}}`.
+
+  The name is sent as one path segment, so a `/` in it is percent-encoded.
+  Raises `ArgumentError` for `""`, `"."` and `".."`.
+  """
+  @spec update_creator_key(t(), String.t(), keyword()) :: {:ok, map()} | {:error, term()}
+  def update_creator_key(%__MODULE__{} = client, name, spend_caps) when is_list(spend_caps) do
+    caps =
+      for {key, field} <- [hourly_usd: "hourly_usd", daily_usd: "daily_usd"],
+          Keyword.has_key?(spend_caps, key),
+          into: %{} do
+        {field, usd(spend_caps[key])}
+      end
+
+    data(patch(client, "/api/v2/creator_keys/#{key_segment(name)}", %{"spend_caps" => caps}))
+  end
+
   # --- Workers ---
 
   @doc """

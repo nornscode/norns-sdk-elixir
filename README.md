@@ -227,6 +227,8 @@ hook["secret"]  # the signing secret appears in this response only: store it now
 key["token"]  # returned by create and rotate only: store it now
 {:ok, keys} = NornsSdk.Client.list_creator_keys(client)  # no tokens
 {:ok, key} = NornsSdk.Client.rotate_creator_key(client, "user-42")  # a new token; the key keeps its agents
+{:ok, key} = NornsSdk.Client.get_creator_key(client, "user-42")  # with "spend_caps" and "spend" by window
+{:ok, key} = NornsSdk.Client.update_creator_key(client, "user-42", daily_usd: 5, hourly_usd: nil)  # nil removes a cap
 :ok = NornsSdk.Client.delete_creator_key(client, "user-42")  # a key this one did not make is {:error, {404, _}}
 {:ok, key} = NornsSdk.Client.rotate_key(client, "ci")  # admin: a key over all agents only
 ```

@@ -1483,6 +1483,43 @@ defmodule NornsSdk.ClientApiTest do
       assert {:error, {403, _}} = Client.rotate_creator_key(c, "u1")
     end
 
+    test "get_creator_key gets the named key with its spend" do
+      key = %{
+        "name" => "u1",
+        "spend_caps" => %{"hourly_usd" => "1.00", "daily_usd" => nil},
+        "spend" => %{"hourly" => %{"spent_usd" => "0.25", "resets_at" => "2026-01-01T01:00:00Z"}}
+      }
+
+      c = client(fn _ -> {200, %{"data" => key}} end)
+      assert {:ok, ^key} = Client.get_creator_key(c, "u 1")
+      assert_received {:request, "GET", "/api/v2/creator_keys/u%201", nil}
+      assert_raise ArgumentError, fn -> Client.get_creator_key(c, "..") end
+
+      c = client(fn _ -> {404, %{"error" => "not found"}} end)
+      assert {:error, {404, _}} = Client.get_creator_key(c, "nope")
+    end
+
+    test "update_creator_key sends nil caps as null and leaves out unset ones" do
+      c = client(fn _ -> {200, %{"data" => %{"name" => "u1"}}} end)
+
+      assert {:ok, %{"name" => "u1"}} =
+               Client.update_creator_key(c, "u 1", hourly_usd: nil, daily_usd: 5)
+
+      assert_received {:request, "PATCH", "/api/v2/creator_keys/u%201", body}
+      assert body == %{"spend_caps" => %{"hourly_usd" => nil, "daily_usd" => "5"}}
+
+      assert {:ok, _} = Client.update_creator_key(c, "u1", daily_usd: "2.50")
+      assert_received {:request, "PATCH", "/api/v2/creator_keys/u1", body}
+      assert body == %{"spend_caps" => %{"daily_usd" => "2.50"}}
+      refute Map.has_key?(body["spend_caps"], "hourly_usd")
+      assert_raise ArgumentError, fn -> Client.update_creator_key(c, "", daily_usd: 1) end
+
+      c = client(fn _ -> {422, %{"error" => "over cap"}} end)
+      assert {:error, {422, _}} = Client.update_creator_key(c, "u1", daily_usd: 999)
+      c = client(fn _ -> {404, %{"error" => "not found"}} end)
+      assert {:error, {404, _}} = Client.update_creator_key(c, "nope", daily_usd: 1)
+    end
+
     test "list_workers unwraps data and passes a 403 through" do
       c = client(fn _ -> {200, %{"data" => [%{"worker_id" => "w1"}]}} end)
       assert {:ok, [%{"worker_id" => "w1"}]} = Client.list_workers(c)
