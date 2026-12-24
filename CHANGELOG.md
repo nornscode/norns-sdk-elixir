@@ -43,6 +43,8 @@ Needs a Norns with these features (norns PRs 118-127).
   `list_creator_keys/1`, `delete_creator_key/2` and `rotate_creator_key/2`:
   keys an app makes for its users (needs `mints_creator_keys`; a key it did
   not make is a 404); `rotate_key/2` replaces a key and returns a new token.
+- `Client.get_creator_key/2` (a key with its spend and caps) and
+  `update_creator_key/3` (`spend_caps` required; `nil` removes a cap).
 - `Client.delete_subagent/3`, `restore_subagent/2`, `get_subagent_status/2`
   and `list_subagent_runs/2`; `get_run_summary/2`, `retry_run/2` and
   `fork_run/3`; `list_tools/1` and `tools_health/2` (these last three return
