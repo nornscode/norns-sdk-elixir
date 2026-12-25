@@ -2,37 +2,16 @@
 
 All notable changes to `norns_sdk` are documented in this file.
 
-## [Unreleased]
+## [0.7.0] - 2026-12-25
 
 ### Fixed
 - The worker and `Client.stream/4` never connected: both failed on start with
   a bad return value. The worker now also reconnects after a disconnect.
 
-## [0.6.0] - unreleased
-
-Needs a Norns with these features (norns PRs 118-127).
-
 ### Added
-- `NornsSdk.Agent`: `purpose`, `role`, `family`, `allowed_tools`,
-  `builtins`, `packs`, `owners`, `caller_rules`, `input_policy` and
-  `debounce_ms`; `Agent.to_body/1` and `Agent.builtins/0`.
-- `use NornsSdk.Tool, pack: "..."`: tool packs.
-- `NornsSdk.current_run_id/0`, `current_caller/0` and `acting_for/0` inside a
-  tool.
-- `Client.define/4` pushes an Agent's whole definition, channels (and
-  connection bindings) included; the worker's `definition:` option does it
-  on start.
-- `Client.pause/2`, `resume/2`, `spend/2` and `set_spend_caps/3`.
-- `Client.list_runs/2` (with `outcome:`), `record_outcome/4`,
-  `list_outcomes/2` and `cancel_run/2`.
-- `send_message/4`: `source:`, `origin_run_id:` (defaults to the serving
-  run) and `input_policy:`.
-- `RunResponse`: `superseded_by_run_id`, `origin_run_id`, `origin`, `caller`
-  and `outcomes`. `Client.new/2` takes `req_options:`.
 - `Client.list_agent_records/2`, `create_agent_record/3`, `get_agent_record/2`,
   `delete_agent_record/3`, `restore_agent_record/2`, `get_agent_definition/2`
   and `list_agent_versions/2`: the `/api/v2/agents` records.
-
 - `Client.list_grants/2`, `create_grant/5`, `revoke_grant/3`; `list_goals/3`,
   `create_goal/6`, `get_goal/3`, `update_goal/4`, `list_goal_entries/4` and
   `decide_milestone/6`.
@@ -88,11 +67,35 @@ Needs a Norns with these features (norns PRs 118-127).
   queued).
 
 ### Changed
+- Internal: write goal-entries, decide-milestone and message request paths
+  as single literals; no behaviour change.
+
+## [0.6.0] - 2026-12-16
+
+Needs a Norns with these features (norns PRs 118-127).
+
+### Added
+- `NornsSdk.Agent`: `purpose`, `role`, `family`, `allowed_tools`,
+  `builtins`, `packs`, `owners`, `caller_rules`, `input_policy` and
+  `debounce_ms`; `Agent.to_body/1` and `Agent.builtins/0`.
+- `use NornsSdk.Tool, pack: "..."`: tool packs.
+- `NornsSdk.current_run_id/0`, `current_caller/0` and `acting_for/0` inside a
+  tool.
+- `Client.define/4` pushes an Agent's whole definition, channels (and
+  connection bindings) included; the worker's `definition:` option does it
+  on start.
+- `Client.pause/2`, `resume/2`, `spend/2` and `set_spend_caps/3`.
+- `Client.list_runs/2` (with `outcome:`), `record_outcome/4`,
+  `list_outcomes/2` and `cancel_run/2`.
+- `send_message/4`: `source:`, `origin_run_id:` (defaults to the serving
+  run) and `input_policy:`.
+- `RunResponse`: `superseded_by_run_id`, `origin_run_id`, `origin`, `caller`
+  and `outcomes`. `Client.new/2` takes `req_options:`.
+
+### Changed
 - Runs can be `"superseded"`. `wait: true` follows a superseded run to the
   run that answers; `MessageResult.superseded?/1` is an interrupted run
   nothing will answer. Streams end on `"superseded"`.
-- Internal: write goal-entries, decide-milestone and message request paths
-  as single literals; no behaviour change.
 
 ## [0.4.0] - 2026-10-16
 
