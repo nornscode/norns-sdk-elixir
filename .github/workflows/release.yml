@@ -1,12 +1,19 @@
 name: Release
 
+# Merging a new version to main publishes it and tags the commit. Any other
+# merge finds its version already published and stops there. A new major
+# version is not published from main: a person pushes its tag.
 on:
   push:
-    tags:
-      - "v*"
+    branches: [main]
+    tags: ["v*"]
 
 permissions:
   contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 # No MIX_ENV pin: hex.publish builds docs with ex_doc, a dev-only dep.
 env:
@@ -14,8 +21,43 @@ env:
   OTP_VERSION: "27.3"
 
 jobs:
-  hex-publish:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+      publish: ${{ steps.check.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Is this version published yet?
+        id: check
+        run: |
+          version="$(sed -nE 's/^ +version: "([^"]+)",$/\1/p' mix.exs)"
+          [ -n "$version" ] || { echo "no version found"; exit 1; }
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "tag $GITHUB_REF_NAME does not match version $version"
+            exit 1
+          fi
+          status="$(curl -sS -o /dev/null -w '%{http_code}' -A norns-sdk-release "https://hex.pm/api/packages/norns_sdk/releases/$version")"
+          case "$status" in
+            200) publish=false ;;
+            404) publish=true ;;
+            *) echo "the registry answered $status"; exit 1 ;;
+          esac
+          if [ "$publish" = true ] && [ "$GITHUB_REF_TYPE" = branch ]; then
+            last="$(git ls-remote --tags --refs --sort=-v:refname origin 'v*' | sed -n '1s|.*/v||p')"
+            if [ "${version%%.*}" != "${last%%.*}" ]; then
+              echo "$version is a new major version after $last: push the tag v$version to publish it"
+              exit 1
+            fi
+          fi
+          echo "$version: publish=$publish"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
+
+  publish:
     name: Publish to Hex
+    needs: check
+    if: needs.check.outputs.publish == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -38,3 +80,16 @@ jobs:
             exit 1
           fi
           mix hex.publish --yes
+
+  tag:
+    needs: [check, publish]
+    if: github.ref_type == 'branch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Tag the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v${{ needs.check.outputs.version }}
+        run: gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA"
